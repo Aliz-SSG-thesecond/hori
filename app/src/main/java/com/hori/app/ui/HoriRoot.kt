@@ -1,0 +1,162 @@
+package com.hori.app.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.hori.app.ui.components.SaveActions
+import com.hori.app.ui.screens.GroupFeedScreen
+import com.hori.app.ui.screens.GroupsScreen
+import com.hori.app.ui.screens.OnboardingScreen
+import com.hori.app.ui.screens.ReelsScreen
+import com.hori.app.ui.screens.SettingsScreen
+
+private enum class Route { Reels, Settings, Library, GroupFeed }
+
+/**
+ * Four destinations, no navigation library: onboarding until the user has
+ * picked a folder, then the reels feed, with settings and the saved-groups
+ * library pushed over it. A group feed sits on top of the library.
+ */
+@Composable
+fun HoriRoot(viewModel: ReelsViewModel = viewModel()) {
+    val onboarded by viewModel.onboarded.collectAsStateWithLifecycle()
+    val sources by viewModel.sources.collectAsStateWithLifecycle()
+    val media by viewModel.media.collectAsStateWithLifecycle()
+    val muted by viewModel.muted.collectAsStateWithLifecycle()
+    val scanning by viewModel.scanning.collectAsStateWithLifecycle()
+    val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
+    val refreshGeneration by viewModel.refreshGeneration.collectAsStateWithLifecycle()
+    val groups by viewModel.groups.collectAsStateWithLifecycle()
+    val savedUris by viewModel.savedUris.collectAsStateWithLifecycle()
+    val likedUris by viewModel.liked.collectAsStateWithLifecycle()
+    val groupRefreshing by viewModel.groupRefreshing.collectAsStateWithLifecycle()
+
+    var route by rememberSaveable { mutableStateOf(Route.Reels) }
+    var activeGroupId by rememberSaveable { mutableStateOf<Long?>(null) }
+    // Where Settings returns to: whichever feed opened it.
+    var settingsReturn by rememberSaveable { mutableStateOf(Route.Reels) }
+
+    val saveActions = SaveActions(
+        groups = groups.orEmpty(),
+        savedUris = savedUris,
+        likedUris = likedUris,
+        toggle = viewModel::toggleSaved,
+        createGroupAndSave = viewModel::createGroupAndSave,
+        loadMemberships = viewModel::loadMemberships,
+        toggleLike = viewModel::toggleLike,
+    )
+
+    BackHandler(enabled = route == Route.Settings) { route = settingsReturn }
+    BackHandler(enabled = route == Route.Library) { route = Route.Reels }
+    BackHandler(enabled = route == Route.GroupFeed) { route = Route.Library }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background),
+    ) {
+        when (onboarded) {
+            null -> Unit
+
+            false -> OnboardingScreen(
+                folders = sources,
+                media = media,
+                scanning = scanning,
+                onAddFolder = viewModel::addSource,
+                onRemoveFolder = viewModel::removeSource,
+                onStart = {
+                    viewModel.completeOnboarding()
+                    route = Route.Reels
+                },
+            )
+
+            true -> when (route) {
+                Route.Settings -> SettingsScreen(
+                    folders = sources,
+                    media = media,
+                    scanning = scanning,
+                    muted = muted,
+                    onAddFolder = viewModel::addSource,
+                    onRemoveFolder = viewModel::removeSource,
+                    onToggleMuted = viewModel::setMuted,
+                    onRescan = viewModel::refresh,
+                    onCountSaved = viewModel::savedCountInFolder,
+                    onBack = { route = settingsReturn },
+                )
+
+                Route.Library -> GroupsScreen(
+                    groups = groups,
+                    onOpen = { id ->
+                        activeGroupId = id
+                        route = Route.GroupFeed
+                    },
+                    onBack = { route = Route.Reels },
+                    onDelete = viewModel::deleteGroup,
+                    onRename = viewModel::renameGroup,
+                )
+
+                Route.GroupFeed -> {
+                    val groupId = activeGroupId
+                    val group = groups?.firstOrNull { it.id == groupId }
+                    // If the group vanished (deleted elsewhere), fall back to the
+                    // library instead of playing a feed with no name.
+                    LaunchedEffect(groupId, groups) {
+                        if (groupId == null || (groups != null && group == null)) {
+                            activeGroupId = null
+                            route = Route.Library
+                        }
+                    }
+                    if (groupId != null && group != null) {
+                        val groupMedia = remember(groupId) {
+                            viewModel.groupMedia(groupId)
+                        }
+                        GroupFeedScreen(
+                            groupName = group.name,
+                            mediaFlow = groupMedia,
+                            refreshing = groupRefreshing,
+                            muted = muted,
+                            save = saveActions,
+                            onRefresh = viewModel::refreshGroup,
+                            onToggleMute = { viewModel.setMuted(!muted) },
+                            onOpenLibrary = { route = Route.Library },
+                            onOpenSettings = {
+                                settingsReturn = Route.GroupFeed
+                                route = Route.Settings
+                            },
+                            onBack = { route = Route.Library },
+                        )
+                    }
+                }
+
+                Route.Reels -> ReelsScreen(
+                    media = media,
+                    muted = muted,
+                    scanning = scanning,
+                    refreshing = refreshing,
+                    refreshGeneration = refreshGeneration,
+                    hasSources = sources.isNotEmpty(),
+                    save = saveActions,
+                    onRefresh = viewModel::refresh,
+                    onToggleMute = { viewModel.setMuted(!muted) },
+                    onOpenLibrary = { route = Route.Library },
+                    onOpenSettings = {
+                        settingsReturn = Route.Reels
+                        route = Route.Settings
+                    },
+                )
+            }
+        }
+    }
+}

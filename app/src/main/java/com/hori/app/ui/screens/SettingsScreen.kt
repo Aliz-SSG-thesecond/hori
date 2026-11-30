@@ -1,0 +1,289 @@
+package com.hori.app.ui.screens
+
+import android.net.Uri
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.hori.app.data.ReelMedia
+import com.hori.app.data.SourceFolder
+import com.hori.app.data.documentPrefix
+import com.hori.app.ui.components.FolderRow
+import com.hori.app.ui.components.rememberFolderPicker
+import kotlinx.coroutines.launch
+
+@Composable
+fun SettingsScreen(
+    folders: List<SourceFolder>,
+    media: List<ReelMedia>,
+    scanning: Boolean,
+    muted: Boolean,
+    onAddFolder: (Uri) -> Unit,
+    onRemoveFolder: (SourceFolder) -> Unit,
+    onToggleMuted: (Boolean) -> Unit,
+    onRescan: () -> Unit,
+    onCountSaved: suspend (SourceFolder) -> Int,
+    onBack: () -> Unit,
+) {
+    val pickFolder = rememberFolderPicker(onAddFolder)
+    val scope = rememberCoroutineScope()
+
+    var removeTarget by remember { mutableStateOf<SourceFolder?>(null) }
+    var savedInTarget by remember { mutableStateOf<Int?>(null) }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 4.dp, end = 16.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                    contentDescription = "Back",
+                    tint = MaterialTheme.colorScheme.onBackground,
+                )
+            }
+            Text(
+                text = "Settings",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onBackground,
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp),
+        ) {
+            SectionLabel("Folders")
+
+            if (folders.isEmpty()) {
+                Text(
+                    text = "No folders yet.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(12.dp))
+            }
+
+            folders.forEach { folder ->
+                FolderEntry(
+                    folder = folder,
+                    media = media,
+                    countSaved = onCountSaved,
+                    onRemove = {
+                        removeTarget = folder
+                        savedInTarget = null
+                        scope.launch {
+                            savedInTarget = runCatching { onCountSaved(folder) }.getOrNull()
+                        }
+                    },
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+
+            Spacer(Modifier.height(4.dp))
+            OutlinedButton(
+                onClick = pickFolder,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Add,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text("Add folder")
+            }
+
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = if (scanning) {
+                    "Scanning folders…"
+                } else {
+                    "${media.size} items found, played in a random order"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Spacer(Modifier.height(28.dp))
+            SectionLabel("Playback")
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "Start muted",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                    )
+                    Text(
+                        text = "Kept across every swipe",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = muted,
+                    onCheckedChange = onToggleMuted,
+                )
+            }
+
+            Spacer(Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onRescan,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Refresh and reshuffle")
+            }
+
+            Spacer(Modifier.height(28.dp))
+            SectionLabel("About")
+
+            Text(
+                text = "Hori plays videos and photos straight out of the folders you " +
+                    "grant. It has no internet permission, no account and no analytics - " +
+                    "nothing you watch here is ever uploaded.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = "Removing a folder drops Android's read grant for it immediately.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = "Hori 1.1",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Spacer(Modifier.height(40.dp))
+        }
+    }
+
+    removeTarget?.let { folder ->
+        val saved = savedInTarget
+        AlertDialog(
+            onDismissRequest = { removeTarget = null },
+            title = { Text("Remove \"${folder.name}\"?") },
+            text = {
+                when {
+                    saved == null -> Text(
+                        "Checking what is saved from this folder…",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    saved == 0 -> Text(
+                        "Hori will stop reading this folder and release Android's " +
+                            "access grant. The files themselves stay on your device.",
+                    )
+                    else -> Text(
+                        "Hori will forget " +
+                            (if (saved == 1) "1 saved reel" else "$saved saved reels") +
+                            " from this folder and release Android's access grant. " +
+                            "The files themselves stay on your device.",
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = saved != null,
+                    onClick = {
+                        onRemoveFolder(folder)
+                        removeTarget = null
+                    },
+                ) { Text("Remove") }
+            },
+            dismissButton = {
+                TextButton(onClick = { removeTarget = null }) { Text("Cancel") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun FolderEntry(
+    folder: SourceFolder,
+    media: List<ReelMedia>,
+    countSaved: suspend (SourceFolder) -> Int,
+    onRemove: () -> Unit,
+) {
+    val prefix = remember(folder.uri) { folder.uri.documentPrefix() }
+    val itemCount = remember(media, prefix) { media.count { it.uri.startsWith(prefix) } }
+    val savedCount by produceState<Int?>(initialValue = null, key1 = folder.uri) {
+        value = try {
+            countSaved(folder)
+        } catch (t: Throwable) {
+            null
+        }
+    }
+
+    val base = if (itemCount == 1) "1 item" else "$itemCount items"
+    val saved = savedCount
+    val subtitle = if (saved != null && saved > 0) "$base · $saved saved" else base
+
+    FolderRow(
+        name = folder.name,
+        subtitle = subtitle,
+        onRemove = onRemove,
+    )
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text = text.uppercase(),
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.SemiBold,
+        letterSpacing = 1.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(bottom = 10.dp),
+    )
+}

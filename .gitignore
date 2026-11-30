@@ -1,0 +1,25 @@
+*.iml
+.gradle
+.kotlin
+/local.properties
+/.idea
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+
+# Signing material - never commit these
+*.jks
+*.keystore
+keystore.properties
+local.properties        # absolute SDK path, machine-specific
+keystore.properties     # your signing passwords
+*.jks
+.gradle/
+.kotlin/
+build/
+app/build/
+.idea/
+*.apk

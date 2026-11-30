@@ -1,0 +1,257 @@
+package com.hori.app.ui
+
+import android.app.Application
+import android.net.Uri
+import android.provider.DocumentsContract
+import androidx.core.net.toUri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.hori.app.HoriApp
+import com.hori.app.data.MediaScanner
+import com.hori.app.data.PreferencesStore
+import com.hori.app.data.ReelMedia
+import com.hori.app.data.SavedGroup
+import com.hori.app.data.SavedRepository
+import com.hori.app.data.SourceFolder
+import com.hori.app.data.orderKey
+import com.hori.app.data.releaseReadAccess
+import com.hori.app.data.treeDisplayName
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Single source of truth for both feeds:
+ *
+ * - the folders feed, derived by scanning the granted trees, and
+ * - the library feed, reconstructed from saved snapshots in Room.
+ *
+ * The folder feed keeps the scan results and the shuffle seed separate. A
+ * refresh bumps the seed (instant reshuffle of what is already on screen) and,
+ * independently, kicks off a background rescan, so the gesture never blocks on
+ * disk I/O.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+class ReelsViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val appContext = app.applicationContext
+    private val store = PreferencesStore(app)
+    private val scanner = MediaScanner(app)
+    private val saved: SavedRepository = (app as HoriApp).savedRepository
+
+    private val scanTrigger = MutableStateFlow(System.nanoTime())
+    private val seed = MutableStateFlow(System.nanoTime())
+    private val _scanning = MutableStateFlow(false)
+    private val _refreshingGrace = MutableStateFlow(false)
+
+    /**
+     * Result of the previous scan pass. Used only when a scan is cut short by
+     * the time budget, so a slow refresh doesn't drop items it already had.
+     */
+    private var carryOver: List<ReelMedia> = emptyList()
+
+    val scanning: StateFlow<Boolean> = _scanning
+
+    val sources: StateFlow<List<SourceFolder>> = store.sources
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val muted: StateFlow<Boolean> = store.muted
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    /** Reels the user double-tapped. */
+    val liked: StateFlow<Set<String>> = store.liked
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    /** `null` while the first DataStore read is in flight, so routing can wait. */
+    val onboarded: StateFlow<Boolean?> = store.onboarded
+        .map { it as Boolean? }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    /**
+     * `null` until Room answers for the first time. Screens need that distinction:
+     * an empty library and a library that has not loaded yet must not look alike.
+     */
+    val groups: StateFlow<List<SavedGroup>?> = saved.groups
+        .map { it as List<SavedGroup>? }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Every uri that lives in at least one group; drives the save indicator. */
+    val savedUris: StateFlow<Set<String>> = saved.savedUris
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+
+    private val scanned: StateFlow<List<ReelMedia>> =
+        combine(sources, scanTrigger) { folders, _ -> folders }
+            .flatMapLatest { folders ->
+                if (folders.isEmpty()) {
+                    carryOver = emptyList()
+                    flowOf(emptyList())
+                } else {
+                    flow {
+                        _scanning.value = true
+                        try {
+                            scanner.scan(folders, carryOver).collect { batch ->
+                                carryOver = batch
+                                emit(batch)
+                            }
+                        } finally {
+                            _scanning.value = false
+                        }
+                    }
+                }
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val media: StateFlow<List<ReelMedia>> =
+        combine(scanned, seed) { list, currentSeed ->
+            list.sortedBy { orderKey(it.uri, currentSeed) }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val refreshing: StateFlow<Boolean> =
+        combine(_refreshingGrace, scanning) { grace, isScanning -> grace || isScanning }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    private val _refreshGeneration = MutableStateFlow(0L)
+    /** Increments on every accepted refresh; the pager rebuilds its state on it. */
+    val refreshGeneration: StateFlow<Long> = _refreshGeneration
+
+    /**
+     * Guards against machine-gun taps. Without this, every tap restarts the
+     * scan flow and cancels the walk it just began, so the list never settles
+     * and the pager flickers.
+     */
+    private var lastRefreshAt = 0L
+
+    private val groupTrigger = MutableStateFlow(0L)
+    private val _groupRefreshing = MutableStateFlow(false)
+    val groupRefreshing: StateFlow<Boolean> = _groupRefreshing
+
+    fun addSource(treeUri: Uri) {
+        viewModelScope.launch {
+            val name = withContext(Dispatchers.IO) { appContext.treeDisplayName(treeUri) }
+            store.addSource(SourceFolder(uri = treeUri.toString(), name = name))
+        }
+    }
+
+    fun removeSource(folder: SourceFolder) {
+        viewModelScope.launch {
+            // Saved items from this tree lose their grant, so they go too.
+            saved.deleteUnderTree(folder.uri)
+            store.removeSource(folder.uri)
+            appContext.releaseReadAccess(folder.uri.toUri())
+        }
+    }
+
+    /** How many saved items would be orphaned by removing [folder]. */
+    suspend fun savedCountInFolder(folder: SourceFolder): Int =
+        saved.countInTree(folder.uri).toInt()
+
+    fun setMuted(muted: Boolean) {
+        viewModelScope.launch { store.setMuted(muted) }
+    }
+
+    /** Double-tap on a reel. Persisted so likes survive a restart. */
+    fun toggleLike(item: ReelMedia) {
+        viewModelScope.launch { store.toggleLiked(item.uri) }
+    }
+
+    fun completeOnboarding() {
+        viewModelScope.launch { store.setOnboarded(true) }
+    }
+
+    /** Reshuffle immediately, then rescan the folders in the background. */
+    fun refresh() {
+        val now = System.currentTimeMillis()
+        if (now - lastRefreshAt < REFRESH_COOLDOWN_MS) return
+        lastRefreshAt = now
+
+        seed.value = System.nanoTime()
+        scanTrigger.value = System.nanoTime()
+        // New generation: the pager keys its state on this, so a reshuffle
+        // lands back at the first reel.
+        _refreshGeneration.value += 1
+
+        // Kept true for the whole cooldown, so the button shows its busy state
+        // and stays disabled for exactly as long as taps are ignored.
+        _refreshingGrace.value = true
+        viewModelScope.launch {
+            delay(REFRESH_COOLDOWN_MS)
+            _refreshingGrace.value = false
+        }
+    }
+
+    // --- saved groups ---
+
+    suspend fun toggleSaved(item: ReelMedia, groupId: Long) = saved.toggle(item, groupId)
+
+    suspend fun createGroupAndSave(name: String, item: ReelMedia) {
+        val id = saved.createGroup(name)
+        saved.setSaved(item, groupId = id, saved = true)
+    }
+
+    suspend fun loadMemberships(uri: String): Set<Long> = saved.memberships(uri)
+
+    fun renameGroup(id: Long, name: String) {
+        viewModelScope.launch { saved.renameGroup(id, name) }
+    }
+
+    fun deleteGroup(id: Long) {
+        viewModelScope.launch { saved.deleteGroup(id) }
+    }
+
+    /**
+     * The library feed for [groupId]: saved snapshots ordered by the group's
+     * fixed shuffle seed, with items whose files have vanished hidden.
+     */
+    fun groupMedia(groupId: Long): Flow<List<ReelMedia>> =
+        groupTrigger
+            .flatMapLatest {
+                combine(saved.group(groupId), saved.items(groupId)) { group, items ->
+                    val groupSeed = group?.shuffleSeed ?: 0L
+                    items.sortedBy { media -> orderKey(media.uri, groupSeed) }
+                }
+            }
+            .map { sorted ->
+                val available = withContext(Dispatchers.IO) {
+                    sorted.filter { isAvailable(it.uri) }
+                }
+                _groupRefreshing.value = false
+                available
+            }
+
+    fun refreshGroup() {
+        _groupRefreshing.value = true
+        groupTrigger.value = System.nanoTime()
+    }
+
+    private suspend fun isAvailable(uri: String): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            appContext.contentResolver.query(
+                uri.toUri(),
+                arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID),
+                null,
+                null,
+                null,
+            )?.use { it.moveToFirst() } ?: false
+        }.getOrDefault(false)
+    }
+
+    private companion object {
+        /**
+         * Short enough to feel instant, long enough that a second tap cannot
+         * cancel the scan the first one started.
+         */
+        const val REFRESH_COOLDOWN_MS = 1_200L
+    }
+}
