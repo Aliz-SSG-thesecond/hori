@@ -80,6 +80,14 @@ class PreferencesStore(context: Context) {
             prefs[likedKey] = if (uri in current) current - uri else current + uri
         }
     }
+    /** Clears the like flag for a file that has been deleted. */
+    suspend fun setLiked(uri: String, liked: Boolean) {
+        appContext.horiDataStore.edit { prefs ->
+            val current = prefs[likedKey] ?: emptySet()
+            val next = if (liked) current + uri else current - uri
+            if (next != current) prefs[likedKey] = next
+        }
+    }
 
     private fun decodeSources(raw: String?): List<SourceFolder> =
         raw.orEmpty()

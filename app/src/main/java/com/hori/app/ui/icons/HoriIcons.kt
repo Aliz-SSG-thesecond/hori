@@ -56,6 +56,15 @@ object HoriIcons {
         }.build()
     }
 
+    /** Filled heart: this reel is liked. */
+    val Heart: ImageVector by lazy { icon("Heart", HEART) }
+
+    /** Outline heart: tap to like. */
+    val HeartOutline: ImageVector by lazy { icon("HeartOutline", HEART_OUTLINE) }
+
+    /** Hamburger: opens the compact rail menu. */
+    val Menu: ImageVector by lazy { icon("Menu", MENU) }
+
 }
 
 private fun icon(name: String, pathData: String): ImageVector =
@@ -101,3 +110,18 @@ private const val VOLUME_OFF =
         "c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25" +
         "c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3z" +
         "M12 4L9.91 6.09 12 8.18V4z"
+
+private const val HEART =
+    "M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3" +
+        "c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5" +
+        "c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"
+
+private const val HEART_OUTLINE =
+    "M16.5 3c-1.74 0-3.41.81-4.5 2.09C10.91 3.81 9.24 3 7.5 3 4.42 3 2 5.42 2 8.5" +
+        "c0 3.78 3.4 6.86 8.55 11.54L12 21.35l1.45-1.32C18.6 15.36 22 12.28 22 8.5" +
+        " 22 5.42 19.58 3 16.5 3zm-4.4 15.55l-.1.1-.1-.1C7.14 14.24 4 11.39 4 8.5" +
+        " 4 6.5 5.5 5 7.5 5c1.54 0 3.04.99 3.57 2.36h1.87C13.46 5.99 14.96 5 16.5 5" +
+        "c2 0 3.5 1.5 3.5 3.5 0 2.89-3.14 5.74-7.9 10.05z"
+
+private const val MENU =
+    "M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"

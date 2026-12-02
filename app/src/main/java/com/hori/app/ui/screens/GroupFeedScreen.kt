@@ -44,6 +44,7 @@ fun GroupFeedScreen(
     onToggleMute: () -> Unit,
     onOpenLibrary: () -> Unit,
     onOpenSettings: () -> Unit,
+    onDelete: (ReelMedia) -> Unit,
     onBack: () -> Unit,
 ) {
     // Null until Room's first answer lands. Re-checking availability on refresh
@@ -111,6 +112,7 @@ fun GroupFeedScreen(
         save = save,
         onOpenLibrary = onOpenLibrary,
         onOpenSettings = onOpenSettings,
+        onDelete = onDelete,
         header = {
             Row(
                 Modifier

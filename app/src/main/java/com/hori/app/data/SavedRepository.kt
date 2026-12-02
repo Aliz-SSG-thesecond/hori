@@ -88,6 +88,9 @@ class SavedRepository(
     suspend fun deleteUnderTree(treeUri: String) =
         dao.deleteUnderPrefix(treeUri.documentPrefix())
 
+    /** Drops every saved reference to a file that no longer exists. */
+    suspend fun deleteUri(uri: String) = dao.deleteByUri(uri)
+
     private fun sanitize(name: String): String = name.trim().replace('\n', ' ').take(MAX_GROUP_NAME)
 
     companion object {

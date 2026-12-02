@@ -64,6 +64,9 @@ interface SavedDao {
 
     @Query("DELETE FROM saved_items WHERE groupId = :groupId AND uri = :uri")
     suspend fun deleteItem(groupId: Long, uri: String)
+    /** Removes every save that points at [uri], across all groups. */
+    @Query("DELETE FROM saved_items WHERE uri = :uri")
+    suspend fun deleteByUri(uri: String)
 
     // `substr` instead of `LIKE` so wildcard characters inside a uri can't
     // accidentally widen the match.

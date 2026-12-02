@@ -31,6 +31,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import com.hori.app.data.deleteReelDocument
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 
 /**
  * Single source of truth for both feeds:
@@ -61,6 +65,8 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
      * the time budget, so a slow refresh doesn't drop items it already had.
      */
     private var carryOver: List<ReelMedia> = emptyList()
+    /** Files deleted this session, hidden until the rescan agrees. */
+    private val _deletedUris = MutableStateFlow<Set<String>>(emptySet())
 
     val scanning: StateFlow<Boolean> = _scanning
 
@@ -114,9 +120,13 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val media: StateFlow<List<ReelMedia>> =
-        combine(scanned, seed) { list, currentSeed ->
-            list.sortedBy { orderKey(it.uri, currentSeed) }
+        combine(scanned, seed, _deletedUris) { list, currentSeed, deleted ->
+            list.asSequence()
+                .filterNot { it.uri in deleted }
+                .sortedBy { orderKey(it.uri, currentSeed) }
+                .toList()
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
 
     val refreshing: StateFlow<Boolean> =
         combine(_refreshingGrace, scanning) { grace, isScanning -> grace || isScanning }
@@ -188,6 +198,30 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             delay(REFRESH_COOLDOWN_MS)
             _refreshingGrace.value = false
+        }
+    }
+    /** Outcome of the last delete attempt, collected for the toast. */
+    private val _deleteEvents = MutableSharedFlow<Boolean>(extraBufferCapacity = 1)
+    val deleteEvents: SharedFlow<Boolean> = _deleteEvents.asSharedFlow()
+
+    /**
+     * Deletes the file behind [item] from the device. The UI only removes it
+     * when the provider actually reports success; a cloud provider that does
+     * not support deletion leaves the reel in place.
+     */
+    fun deleteMedia(item: ReelMedia) {
+        viewModelScope.launch {
+            val deleted = appContext.deleteReelDocument(item.uri.toUri())
+            if (deleted) {
+                // Hide it now rather than waiting for the rescan to reach it,
+                // and drop every reference that still points at the file.
+                _deletedUris.value = _deletedUris.value + item.uri
+                carryOver = carryOver.filterNot { it.uri == item.uri }
+                store.setLiked(item.uri, liked = false)
+                saved.deleteUri(item.uri)
+                scanTrigger.value = System.nanoTime()
+            }
+            _deleteEvents.tryEmit(deleted)
         }
     }
 

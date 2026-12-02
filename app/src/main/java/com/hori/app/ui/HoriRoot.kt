@@ -21,6 +21,8 @@ import com.hori.app.ui.screens.GroupsScreen
 import com.hori.app.ui.screens.OnboardingScreen
 import com.hori.app.ui.screens.ReelsScreen
 import com.hori.app.ui.screens.SettingsScreen
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 
 private enum class Route { Reels, Settings, Library, GroupFeed }
 
@@ -42,6 +44,17 @@ fun HoriRoot(viewModel: ReelsViewModel = viewModel()) {
     val savedUris by viewModel.savedUris.collectAsStateWithLifecycle()
     val likedUris by viewModel.liked.collectAsStateWithLifecycle()
     val groupRefreshing by viewModel.groupRefreshing.collectAsStateWithLifecycle()
+
+    val context = LocalContext.current
+    LaunchedEffect(Unit) {
+        viewModel.deleteEvents.collect { deleted ->
+            Toast.makeText(
+                context,
+                if (deleted) "File deleted" else "This folder doesn't allow deleting files",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
 
     var route by rememberSaveable { mutableStateOf(Route.Reels) }
     var activeGroupId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -135,8 +148,10 @@ fun HoriRoot(viewModel: ReelsViewModel = viewModel()) {
                                 settingsReturn = Route.GroupFeed
                                 route = Route.Settings
                             },
+                            onDelete = viewModel::deleteMedia,
                             onBack = { route = Route.Library },
                         )
+
                     }
                 }
 
@@ -155,6 +170,7 @@ fun HoriRoot(viewModel: ReelsViewModel = viewModel()) {
                         settingsReturn = Route.Reels
                         route = Route.Settings
                     },
+                    onDelete = viewModel::deleteMedia,
                 )
             }
         }
