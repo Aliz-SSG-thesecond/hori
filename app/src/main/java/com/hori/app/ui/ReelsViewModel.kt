@@ -79,7 +79,6 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
 
     val sources: StateFlow<List<SourceFolder>> = store.sources
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
-
     val muted: StateFlow<Boolean> = store.muted
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
 
