@@ -83,7 +83,11 @@ class PlayerPool(context: Context) {
             .build()
 
     private companion object {
-        /** Current page plus one neighbour on each side. */
-        const val MAX_IDLE = 3
+        /**
+         * Only one parked player. The pager already keeps the current page and
+         * its neighbour leased; anything else lingering in the idle deque was a
+         * fling artefact that cost a decoder for the rest of the session.
+         */
+        const val MAX_IDLE = 1
     }
 }

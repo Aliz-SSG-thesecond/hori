@@ -73,6 +73,7 @@ import com.hori.app.R
 import com.hori.app.data.ReelMedia
 import com.hori.app.data.shareReel
 import com.hori.app.playback.PlayerPool
+import com.hori.app.playback.PlayerViewPool
 import com.hori.app.ui.icons.HoriIcons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
@@ -80,9 +81,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.CircularProgressIndicator
-
-/** Posters warmed up front, matching the composed page window. */
-private const val PRELOAD_POSTERS = 3
 
 /** How long a reel must stay on screen before it counts as watched. */
 private const val WATCH_MARK_MS = 1_500L
@@ -141,8 +139,12 @@ fun ReelFeed(
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     val pool = remember { PlayerPool(context) }
-    DisposableEffect(pool) {
-        onDispose { pool.releaseAll() }
+    val viewPool = remember { PlayerViewPool(context) }
+    DisposableEffect(pool, viewPool) {
+        onDispose {
+            pool.releaseAll()
+            viewPool.releaseAll()
+        }
     }
 
     var foreground by remember { mutableStateOf(true) }
@@ -220,6 +222,24 @@ fun ReelFeed(
         }
     }
 
+    // Keep the same reel in view while a scan grows the list underneath. The
+    // pager keys by uri, but its index would still point at a different reel
+    // once earlier items are inserted, so follow the pinned uri explicitly.
+    val pinnedUri = remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }.collect { page ->
+            media.getOrNull(page)?.let { pinnedUri.value = it.uri }
+        }
+    }
+    LaunchedEffect(media) {
+        if (pagerState.isScrollInProgress) return@LaunchedEffect
+        val uri = pinnedUri.value ?: return@LaunchedEffect
+        val newIndex = media.indexOfFirst { it.uri == uri }
+        if (newIndex >= 0 && newIndex != pagerState.currentPage) {
+            pagerState.scrollToPage(newIndex)
+        }
+    }
+
     // Mark a reel as watched only once it has actually been on screen for a
     // beat. Keying on `settledPage` means a fast fling never marks the reels it
     // flies past, and the delay is cancelled the moment the page moves on.
@@ -232,16 +252,16 @@ fun ReelFeed(
         if (pagerState.settledPage == page) latestOnWatched(item)
     }
 
-    // Warm the first posters before the pager asks for them, so the very first
-    // frame is a decoded bitmap instead of a MediaMetadataRetriever stall.
+    // Warm only the poster of the page about to be shown, so its first frame is
+    // a decoded bitmap instead of a MediaMetadataRetriever stall, without
+    // decoding neighbours that may never be reached.
     val screenSize = rememberScreenSizePx()
-    LaunchedEffect(media.firstOrNull()?.uri) {
-        val loader = context.imageLoader
-        media.take(PRELOAD_POSTERS).forEach { item ->
-            loader.enqueue(
-                reelImageRequest(context, item, screenSize.width, screenSize.height),
-            )
-        }
+    val posterUri = media.getOrNull(pagerState.currentPage)?.uri
+    LaunchedEffect(posterUri) {
+        val item = media.getOrNull(pagerState.currentPage) ?: return@LaunchedEffect
+        context.imageLoader.enqueue(
+            reelImageRequest(context, item, screenSize.width, screenSize.height),
+        )
     }
 
     var saveTarget by remember { mutableStateOf<ReelMedia?>(null) }
@@ -274,6 +294,7 @@ fun ReelFeed(
                 muted = muted,
                 liked = item.uri in save.likedUris,
                 pool = pool,
+                viewPool = viewPool,
                 onToggleLike = { save.toggleLike(item) },
                 onSkip = {
                     if (media.size > 1) {

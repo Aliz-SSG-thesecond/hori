@@ -22,6 +22,9 @@ import com.hori.app.data.treeDisplayName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,14 +35,18 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import com.hori.app.data.deleteReelDocument
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Single source of truth for both feeds:
@@ -199,28 +206,45 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
             combine(store.sortMode, watchedOrder) { sortMode, visited -> sortMode to visited },
         ) { list, currentSeed, deleted, currentFilter, sortAndVisited ->
             val (currentSort, visited) = sortAndVisited
-            list.asSequence()
-                .filterNot { it.uri in deleted }
-                .filter { currentFilter.matches(it) }
-                .let { seq ->
-                    when (currentSort) {
-                        // Watched reels sink to the bottom of the shuffle, so a
-                        // pass surfaces unseen material first without dropping
-                        // anything. The snapshot is frozen, so this cannot
-                        // reorder the list while a scan is still running.
-                        MediaSort.RANDOM -> seq.sortedWith(
-                            compareBy<ReelMedia>(
-                                { if (it.uri in visited) 1 else 0 },
-                                { orderKey(it.uri, currentSeed) },
-                            ),
-                        )
-                        MediaSort.NEWEST -> seq.sortedByDescending { it.lastModified }
-                        MediaSort.OLDEST -> seq.sortedBy { it.lastModified }
-                        MediaSort.NAME -> seq.sortedBy { it.name.lowercase() }
-                    }
-                }
-                .toList()
-        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+            sortFeed(
+                items = list.filter { it.uri !in deleted && currentFilter.matches(it) },
+                sort = currentSort,
+                seed = currentSeed,
+                visited = visited,
+            )
+        }
+            // Sorting a large library is real work, and the scanner streams a new
+            // batch every ~150 ms. Keep it off the main thread so a scan cannot
+            // jank the feed the user is already swiping.
+            .flowOn(Dispatchers.Default)
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /**
+     * Orders the feed. Keys are decorated once per item instead of being
+     * recomputed on every comparison (which is what `compareBy { orderKey(...) }`
+     * does), so a big randomised library sorts with a single hash per item.
+     */
+    private fun sortFeed(
+        items: List<ReelMedia>,
+        sort: MediaSort,
+        seed: Long,
+        visited: Set<String>,
+    ): List<ReelMedia> = when (sort) {
+        MediaSort.RANDOM -> items
+            .map { it to orderKey(it.uri, seed) }
+            .sortedWith(
+                compareBy<Pair<ReelMedia, Long>> { if (it.first.uri in visited) 1 else 0 }
+                    .thenBy { it.second },
+            )
+            .map { it.first }
+
+        MediaSort.NEWEST -> items.sortedByDescending { it.lastModified }
+        MediaSort.OLDEST -> items.sortedBy { it.lastModified }
+        MediaSort.NAME -> items
+            .map { it to it.name.lowercase() }
+            .sortedBy { it.second }
+            .map { it.first }
+    }
 
 
     val refreshing: StateFlow<Boolean> =
@@ -365,6 +389,7 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
                 // Hide it now rather than waiting for the rescan to reach it,
                 // and drop every reference that still points at the file.
                 _deletedUris.value = _deletedUris.value + item.uri
+                availabilityCache.remove(item.uri)
                 carryOver = carryOver.filterNot { it.uri == item.uri }
                 store.setLiked(item.uri, liked = false)
                 saved.deleteUri(item.uri)
@@ -403,32 +428,56 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
             .flatMapLatest {
                 combine(saved.group(groupId), saved.items(groupId)) { group, items ->
                     val groupSeed = group?.shuffleSeed ?: 0L
-                    items.sortedBy { media -> orderKey(media.uri, groupSeed) }
+                    items
+                        .map { it to orderKey(it.uri, groupSeed) }
+                        .sortedBy { it.second }
+                        .map { it.first }
                 }
             }
             .map { sorted ->
+                // Checking availability is one ContentResolver query per file.
+                // Doing them serially made opening a large group crawl, so run a
+                // bounded number in parallel and keep the original order.
                 val available = withContext(Dispatchers.IO) {
-                    sorted.filter { isAvailable(it.uri) }
+                    coroutineScope {
+                        val permits = Semaphore(AVAILABILITY_CONCURRENCY)
+                        sorted.map { item ->
+                            async {
+                                permits.withPermit {
+                                    if (isAvailable(item.uri)) item else null
+                                }
+                            }
+                        }.awaitAll().filterNotNull()
+                    }
                 }
                 _groupRefreshing.value = false
                 available
             }
 
     fun refreshGroup() {
+        availabilityCache.clear()
         _groupRefreshing.value = true
         groupTrigger.value = System.nanoTime()
     }
 
-    private suspend fun isAvailable(uri: String): Boolean = withContext(Dispatchers.IO) {
-        runCatching {
-            appContext.contentResolver.query(
-                uri.toUri(),
-                arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID),
-                null,
-                null,
-                null,
-            )?.use { it.moveToFirst() } ?: false
-        }.getOrDefault(false)
+    /** Session cache so re-collecting a group does not re-query every file. */
+    private val availabilityCache = ConcurrentHashMap<String, Boolean>()
+
+    private suspend fun isAvailable(uri: String): Boolean {
+        availabilityCache[uri]?.let { return it }
+        val available = withContext(Dispatchers.IO) {
+            runCatching {
+                appContext.contentResolver.query(
+                    uri.toUri(),
+                    arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID),
+                    null,
+                    null,
+                    null,
+                )?.use { it.moveToFirst() } ?: false
+            }.getOrDefault(false)
+        }
+        availabilityCache[uri] = available
+        return available
     }
 
     private companion object {
@@ -437,6 +486,9 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
          * cancel the scan the first one started.
          */
         const val REFRESH_COOLDOWN_MS = 1_200L
+
+        /** How many saved files are probed at once when opening a group. */
+        const val AVAILABILITY_CONCURRENCY = 8
 
         /** Coalesces rapid position writes from swipes into one disk write. */
         const val REEL_PERSIST_DEBOUNCE_MS = 600L

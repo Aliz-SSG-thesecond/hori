@@ -68,7 +68,7 @@ class HoriApp : Application(), ImageLoaderFactory {
             .diskCache(
                 DiskCache.Builder()
                     .directory(cacheDir.resolve("hori_image_cache"))
-                    .maxSizeBytes(64L * 1024 * 1024)
+                    .maxSizeBytes(192L * 1024 * 1024)
                     .build(),
             )
             .build()

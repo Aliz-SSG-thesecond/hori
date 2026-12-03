@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -9,6 +11,17 @@ plugins {
     // alias(libs.plugins.androidx.baselineprofile)
 }
 
+// Release signing is read from CI environment variables first, then from an
+// untracked keystore.properties (see keystore.properties.example). When neither
+// is present the release build is simply unsigned, so `assembleRelease` still
+// works on a fresh clone.
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.exists()) {
+        keystorePropertiesFile.inputStream().use { load(it) }
+    }
+}
+
 android {
     namespace = "com.hori.app"
     compileSdk = 35
@@ -17,8 +30,24 @@ android {
         applicationId = "com.hori.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
+    }
+
+    signingConfigs {
+        create("release") {
+            val storePath = System.getenv("RELEASE_KEYSTORE_PATH")
+                ?: keystoreProperties.getProperty("storeFile")
+            if (storePath != null) {
+                storeFile = rootProject.file(storePath)
+                storePassword = System.getenv("RELEASE_KEYSTORE_PASSWORD")
+                    ?: keystoreProperties.getProperty("storePassword")
+                keyAlias = System.getenv("RELEASE_KEY_ALIAS")
+                    ?: keystoreProperties.getProperty("keyAlias")
+                keyPassword = System.getenv("RELEASE_KEY_PASSWORD")
+                    ?: keystoreProperties.getProperty("keyPassword")
+            }
+        }
     }
 
     buildTypes {
@@ -29,6 +58,8 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
+            // Only sign when a keystore was actually configured.
+            signingConfig = signingConfigs.getByName("release").takeIf { it.storeFile != null }
         }
 
         // B1: the build type the baseline-profile generator profiles. Uncomment
@@ -52,7 +83,22 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
+
+    // Hori ships no native libraries (ExoPlayer, Compose and Coil are pure
+    // JVM/Kotlin; Room uses the platform SQLite), so per-ABI APKs would be
+    // byte-for-byte identical. One universal APK is the right artifact.
+    // If native code is ever added, enable splits like this:
+    //
+    // splits {
+    //     abi {
+    //         isEnable = true
+    //         reset()
+    //         include("arm64-v8a", "armeabi-v7a", "x86_64")
+    //         isUniversalApk = true
+    //     }
+    // }
 
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"

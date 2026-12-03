@@ -1,0 +1,15 @@
+# Normalise line endings for text files.
+* text=auto eol=lf
+
+# Gradle wrapper: keep the script executable and the jar binary.
+gradlew        text eol=lf
+gradlew.bat    text eol=crlf
+*.jar          binary
+
+# Signing material and images are binary.
+*.jks          binary
+*.keystore     binary
+*.apk          binary
+*.aab          binary
+*.png          binary
+*.webp         binary
