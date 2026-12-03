@@ -48,6 +48,8 @@ fun ReelsScreen(
     onFilterChange: (MediaFilter) -> Unit = {},
     onSortChange: (MediaSort) -> Unit = {},
     lostFolderCount: Int = 0,
+    watchedUris: Set<String> = emptySet(),
+    onWatched: (ReelMedia) -> Unit = {},
 ) {
     if (media.isEmpty()) {
         EmptyReels(
@@ -78,6 +80,8 @@ fun ReelsScreen(
         onFilterChange = onFilterChange,
         onSortChange = onSortChange,
         lostFolderCount = lostFolderCount,
+        watchedUris = watchedUris,
+        onWatched = onWatched,
     )
 }
 
@@ -138,7 +142,7 @@ private fun EmptyReels(
                         hasSources && filter == MediaFilter.PHOTOS ->
                             "Your folders have videos but no photos. Switch back to All to see them."
                         hasSources ->
-                            "The folders you picked are empty, or the media is deeper than five levels."
+                            "The folders you picked are empty, or the media is nested too deeply."
                         else ->
                             "Choose a folder with videos or photos to get started."
                     },

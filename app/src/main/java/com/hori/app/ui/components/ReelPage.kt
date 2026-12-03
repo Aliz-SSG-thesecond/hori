@@ -30,10 +30,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -67,9 +69,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
+import coil.compose.AsyncImagePainter
 import com.hori.app.data.MediaKind
 import com.hori.app.data.PlaybackMemory
 import com.hori.app.data.ReelMedia
@@ -93,6 +97,7 @@ fun ReelPage(
     liked: Boolean,
     pool: PlayerPool,
     onToggleLike: () -> Unit,
+    onSkip: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Box(modifier.fillMaxSize().background(Color.Black)) {
@@ -106,6 +111,7 @@ fun ReelPage(
                 liked = liked,
                 pool = pool,
                 onToggleLike = onToggleLike,
+                onSkip = onSkip,
             )
 
             MediaKind.IMAGE -> ImageReel(
@@ -115,6 +121,7 @@ fun ReelPage(
                 active = active,
                 liked = liked,
                 onToggleLike = onToggleLike,
+                onSkip = onSkip,
             )
         }
     }
@@ -126,6 +133,13 @@ private val SPEEDS = floatArrayOf(0.5f, 1f, 1.5f, 2f)
 /** Ken Burns drift for photo reels. */
 private const val DRIFT_MILLIS = 14_000
 private const val DRIFT_TARGET_SCALE = 1.06f
+
+/**
+ * Grace period before the single automatic re-prepare after a transient
+ * playback error. Long enough for a decoder that was momentarily exhausted (for
+ * example by the thumbnail grid) to be freed again.
+ */
+private const val RETRY_DELAY_MS = 300L
 
 private fun nextSpeed(current: Float): Float {
     val index = SPEEDS.indexOfFirst { it == current }
@@ -142,6 +156,7 @@ private fun VideoReel(
     liked: Boolean,
     pool: PlayerPool,
     onToggleLike: () -> Unit,
+    onSkip: () -> Unit = {},
 ) {
     val player = remember(item.uri) { pool.acquire() }
     val haptics = LocalHapticFeedback.current
@@ -158,6 +173,13 @@ private fun VideoReel(
     var speed by remember(item.uri) { mutableFloatStateOf(PlaybackMemory.speed(item.uri)) }
     var heartTick by remember(item.uri) { mutableIntStateOf(0) }
     var showHeart by remember(item.uri) { mutableStateOf(false) }
+    // Set when the decoder gives up on this file twice in a row (corrupt file,
+    // unsupported codec, or the provider revoked the uri while it was queued).
+    var failed by remember(item.uri) { mutableStateOf(false) }
+    // Bumped once to re-prepare after a transient failure. Most of these are a
+    // codec that was briefly unavailable, which is why the same reel plays fine
+    // after a scroll away and back.
+    var retryTick by remember(item.uri) { mutableIntStateOf(0) }
 
     DisposableEffect(item.uri) {
         onDispose {
@@ -167,7 +189,15 @@ private fun VideoReel(
         }
     }
 
-    LaunchedEffect(item.uri) {
+    LaunchedEffect(item.uri, retryTick) {
+        if (retryTick > 0) {
+            failed = false
+            // Let the decoder that just rejected this file be released before
+            // asking for another one.
+            delay(RETRY_DELAY_MS)
+            player.stop()
+            player.clearMediaItems()
+        }
         // Telling Media3 the container type skips its byte-level sniffer, which
         // both starts faster and avoids misdetecting some .mkv/.hevc files.
         player.setMediaItem(
@@ -184,8 +214,24 @@ private fun VideoReel(
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_READY) ready = true
+                if (playbackState == Player.STATE_READY) {
+                    ready = true
+                    failed = false
+                }
                 buffering = playbackState == Player.STATE_BUFFERING
+            }
+
+            // Without this the page just sits on a frozen poster forever with
+            // no explanation, which looks like the app is broken.
+            override fun onPlayerError(error: PlaybackException) {
+                if (retryTick == 0) {
+                    // One silent retry: a jumped-to reel often fails the first
+                    // prepare because the grid just used up the decoders.
+                    retryTick += 1
+                } else {
+                    failed = true
+                    buffering = false
+                }
             }
         }
         player.addListener(listener)
@@ -318,6 +364,14 @@ private fun VideoReel(
             )
         }
 
+        if (failed) {
+            UnplayableOverlay(
+                item = item,
+                onSkip = onSkip,
+                modifier = Modifier.align(Alignment.Center),
+            )
+        }
+
         HeartBurst(
             visible = showHeart,
             modifier = Modifier.align(Alignment.Center),
@@ -400,10 +454,12 @@ private fun ImageReel(
     active: Boolean,
     liked: Boolean,
     onToggleLike: () -> Unit,
+    onSkip: () -> Unit = {},
 ) {
     val haptics = LocalHapticFeedback.current
     var heartTick by remember(item.uri) { mutableIntStateOf(0) }
     var showHeart by remember(item.uri) { mutableStateOf(false) }
+    var failed by remember(item.uri) { mutableStateOf(false) }
     val photoRequest = rememberReelImageRequest(item)
 
     // Photos behave like Instagram's photo reels: a slow, almost subliminal
@@ -435,6 +491,10 @@ private fun ImageReel(
             model = photoRequest,
             contentDescription = item.name,
             contentScale = ContentScale.Fit,
+            // A photo that cannot be decoded (corrupt file, unsupported format)
+            // would otherwise just render black with no hint that anything
+            // went wrong.
+            onState = { state -> failed = state is AsyncImagePainter.State.Error },
             modifier = Modifier
                 .fillMaxSize()
                 // Read inside the layer block so the drift invalidates the layer
@@ -472,6 +532,14 @@ private fun ImageReel(
             modifier = Modifier.align(Alignment.Center),
         )
 
+        if (failed) {
+            UnplayableOverlay(
+                item = item,
+                onSkip = onSkip,
+                modifier = Modifier.align(Alignment.Center),
+            )
+        }
+
         ReelOverlay(
             item = item,
             index = index,
@@ -479,6 +547,54 @@ private fun ImageReel(
             liked = liked,
             modifier = Modifier.align(Alignment.BottomCenter),
         )
+    }
+}
+
+/**
+ * Explains why a reel did not play, and offers the one useful action: move on.
+ *
+ * Manual rather than auto-skip: silently jumping on its own would be
+ * disorienting, and a folder of broken files would race through the whole feed.
+ */
+@Composable
+private fun UnplayableOverlay(
+    item: ReelMedia,
+    onSkip: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .padding(24.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(Color.Black.copy(alpha = 0.78f))
+            .padding(horizontal = 24.dp, vertical = 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Warning,
+            contentDescription = null,
+            tint = Color(0xFFFFC66D),
+            modifier = Modifier.size(32.dp),
+        )
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = "Can't play this file",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = item.name,
+            style = MaterialTheme.typography.bodySmall,
+            color = Color.White.copy(alpha = 0.7f),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(8.dp))
+        TextButton(onClick = onSkip) {
+            Text("Skip", color = Color.White)
+        }
     }
 }
 

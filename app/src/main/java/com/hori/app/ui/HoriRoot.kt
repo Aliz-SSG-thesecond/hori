@@ -48,6 +48,7 @@ fun HoriRoot(viewModel: ReelsViewModel = viewModel()) {
     val filter by viewModel.filter.collectAsStateWithLifecycle()
     val sort by viewModel.sort.collectAsStateWithLifecycle()
     val lostFolders by viewModel.lostFolders.collectAsStateWithLifecycle()
+    val watched by viewModel.watched.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     LaunchedEffect(Unit) {
@@ -183,6 +184,8 @@ fun HoriRoot(viewModel: ReelsViewModel = viewModel()) {
                     onFilterChange = viewModel::setFilter,
                     onSortChange = viewModel::setSort,
                     lostFolderCount = lostFolders.size,
+                    watchedUris = watched,
+                    onWatched = viewModel::markWatched,
                 )
             }
         }

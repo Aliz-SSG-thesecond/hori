@@ -45,6 +45,28 @@ fun rememberReelImageRequest(item: ReelMedia): ImageRequest {
     }
 }
 
+/**
+ * Square grid thumbnail for [item], decoded at [sizePx] on its longest side.
+ *
+ * Same decoder and caches as the full-screen poster, but keyed separately (the
+ * key carries the thumbnail size) so a small grid bitmap can never be served
+ * for a full-screen page, or vice versa.
+ */
+fun reelThumbRequest(
+    context: Context,
+    item: ReelMedia,
+    sizePx: Int,
+): ImageRequest {
+    val side = sizePx.coerceAtLeast(1)
+    val key = "${item.uri}#${item.lastModified}#thumb$side"
+    return ImageRequest.Builder(context)
+        .data(item.uri)
+        .size(side)
+        .memoryCacheKey(key)
+        .diskCacheKey(key)
+        .build()
+}
+
 /** Display size in pixels, used to bound poster decoding and to preload. */
 @Composable
 fun rememberScreenSizePx(): IntSize {

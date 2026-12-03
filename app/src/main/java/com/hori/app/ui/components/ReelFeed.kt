@@ -43,6 +43,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
@@ -61,6 +62,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.imageLoader
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import com.hori.app.data.MediaFilter
 import com.hori.app.data.MediaSort
 import com.hori.app.data.ReelMedia
@@ -76,6 +79,9 @@ import androidx.compose.material3.CircularProgressIndicator
 
 /** Posters warmed up front, matching the composed page window. */
 private const val PRELOAD_POSTERS = 3
+
+/** How long a reel must stay on screen before it counts as watched. */
+private const val WATCH_MARK_MS = 1_500L
 
 /**
  * Rail geometry. Slightly smaller than before, with a wider gap so a thumb can
@@ -122,11 +128,14 @@ fun ReelFeed(
     onFilterChange: (MediaFilter) -> Unit = {},
     onSortChange: (MediaSort) -> Unit = {},
     lostFolderCount: Int = 0,
+    watchedUris: Set<String> = emptySet(),
+    onWatched: (ReelMedia) -> Unit = {},
     modifier: Modifier = Modifier,
     header: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
     val view = LocalView.current
+    val scope = rememberCoroutineScope()
     val pool = remember { PlayerPool(context) }
     DisposableEffect(pool) {
         onDispose { pool.releaseAll() }
@@ -172,6 +181,8 @@ fun ReelFeed(
     val scrolling = pagerState.isScrollInProgress
     val currentPage = pagerState.currentPage
     var restored by remember { mutableStateOf(false) }
+    // Declared before the watch-tracking effect reads it.
+    var gridOpen by remember { mutableStateOf(false) }
     val latestPagerState by rememberUpdatedState(pagerState)
     val latestMedia by rememberUpdatedState(media)
     val latestOnCurrent by rememberUpdatedState(onCurrentChanged)
@@ -203,6 +214,18 @@ fun ReelFeed(
             latestMedia.getOrNull(latestPagerState.currentPage)
                 ?.let { latestOnCurrent(it.uri) }
         }
+    }
+
+    // Mark a reel as watched only once it has actually been on screen for a
+    // beat. Keying on `settledPage` means a fast fling never marks the reels it
+    // flies past, and the delay is cancelled the moment the page moves on.
+    val latestOnWatched by rememberUpdatedState(onWatched)
+    LaunchedEffect(pagerState, pagerState.settledPage, gridOpen, media.size) {
+        if (gridOpen) return@LaunchedEffect
+        val page = pagerState.settledPage
+        val item = media.getOrNull(page) ?: return@LaunchedEffect
+        delay(WATCH_MARK_MS)
+        if (pagerState.settledPage == page) latestOnWatched(item)
     }
 
     // Warm the first posters before the pager asks for them, so the very first
@@ -243,11 +266,18 @@ fun ReelFeed(
                 item = item,
                 index = index,
                 count = media.size,
-                active = foreground && !scrolling && index == currentPage,
+                active = foreground && !scrolling && !gridOpen && index == currentPage,
                 muted = muted,
                 liked = item.uri in save.likedUris,
                 pool = pool,
                 onToggleLike = { save.toggleLike(item) },
+                onSkip = {
+                    if (media.size > 1) {
+                        scope.launch {
+                            pagerState.animateScrollToPage((index + 1) % media.size)
+                        }
+                    }
+                },
             )
         }
 
@@ -348,6 +378,21 @@ fun ReelFeed(
 
             }
         }
+
+        if (gridOpen) {
+            ReelGrid(
+                media = media,
+                currentIndex = currentPage,
+                watchedUris = watchedUris,
+                onJump = { target ->
+                    gridOpen = false
+                    scope.launch { pagerState.scrollToPage(target) }
+                },
+                onDismiss = { gridOpen = false },
+            )
+        }
+
+
     }
 
     if (menuOpen) {
@@ -378,6 +423,14 @@ fun ReelFeed(
                 onClick = {
                     menuOpen = false
                     filterOpen = true
+                },
+            )
+            MenuRow(
+                icon = HoriIcons.Grid,
+                label = "Browse grid",
+                onClick = {
+                    menuOpen = false
+                    gridOpen = true
                 },
             )
             if (currentItem != null) {

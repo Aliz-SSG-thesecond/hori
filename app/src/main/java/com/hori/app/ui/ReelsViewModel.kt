@@ -15,6 +15,7 @@ import com.hori.app.data.ReelMedia
 import com.hori.app.data.SavedGroup
 import com.hori.app.data.SavedRepository
 import com.hori.app.data.SourceFolder
+import com.hori.app.data.WatchedRepository
 import com.hori.app.data.orderKey
 import com.hori.app.data.releaseReadAccess
 import com.hori.app.data.treeDisplayName
@@ -58,6 +59,7 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
     private val store = PreferencesStore(app)
     private val scanner = MediaScanner(app)
     private val saved: SavedRepository = (app as HoriApp).savedRepository
+    private val watchedRepo: WatchedRepository = (app as HoriApp).watchedRepository
 
     private val scanTrigger = MutableStateFlow(System.nanoTime())
     private val seed = MutableStateFlow(System.nanoTime())
@@ -152,6 +154,20 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
     val savedUris: StateFlow<Set<String>> = saved.savedUris
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
+    /** Reels the user has watched, for the grid badge. */
+    val watched: StateFlow<Set<String>> = watchedRepo.watchedUris
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    /**
+     * Frozen copy of [watched] used to order the RANDOM feed. Updated only when
+     * the feed is (re)built, so marking a reel mid-watch never reshuffles the
+     * list under the user's thumb.
+     */
+    private val watchedOrder = MutableStateFlow<Set<String>>(emptySet())
+
+    /** Guards against writing the same watched row repeatedly within a session. */
+    private val markedThisSession = mutableSetOf<String>()
+
     private val scanned: StateFlow<List<ReelMedia>> =
         combine(sources, scanTrigger) { folders, _ -> folders }
             .flatMapLatest { folders ->
@@ -175,14 +191,29 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
             .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val media: StateFlow<List<ReelMedia>> =
-        combine(scanned, seed, _deletedUris, store.filterKind, store.sortMode) {
-                list, currentSeed, deleted, currentFilter, currentSort ->
+        combine(
+            scanned,
+            seed,
+            _deletedUris,
+            store.filterKind,
+            combine(store.sortMode, watchedOrder) { sortMode, visited -> sortMode to visited },
+        ) { list, currentSeed, deleted, currentFilter, sortAndVisited ->
+            val (currentSort, visited) = sortAndVisited
             list.asSequence()
                 .filterNot { it.uri in deleted }
                 .filter { currentFilter.matches(it) }
                 .let { seq ->
                     when (currentSort) {
-                        MediaSort.RANDOM -> seq.sortedBy { orderKey(it.uri, currentSeed) }
+                        // Watched reels sink to the bottom of the shuffle, so a
+                        // pass surfaces unseen material first without dropping
+                        // anything. The snapshot is frozen, so this cannot
+                        // reorder the list while a scan is still running.
+                        MediaSort.RANDOM -> seq.sortedWith(
+                            compareBy<ReelMedia>(
+                                { if (it.uri in visited) 1 else 0 },
+                                { orderKey(it.uri, currentSeed) },
+                            ),
+                        )
                         MediaSort.NEWEST -> seq.sortedByDescending { it.lastModified }
                         MediaSort.OLDEST -> seq.sortedBy { it.lastModified }
                         MediaSort.NAME -> seq.sortedBy { it.name.lowercase() }
@@ -199,6 +230,16 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
     private val _refreshGeneration = MutableStateFlow(0L)
     /** Increments on every accepted refresh; the pager rebuilds its state on it. */
     val refreshGeneration: StateFlow<Long> = _refreshGeneration
+
+    init {
+        // Freeze what was already watched before the first pass, then rebuild
+        // the pager once so the very first order already honours it.
+        viewModelScope.launch {
+            val initial = runCatching { watchedRepo.watchedUris.first() }.getOrDefault(emptySet())
+            watchedOrder.value = initial
+            _refreshGeneration.value += 1
+        }
+    }
 
     /**
      * Guards against machine-gun taps. Without this, every tap restarts the
@@ -223,8 +264,10 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun removeSource(folder: SourceFolder) {
         viewModelScope.launch {
-            // Saved items from this tree lose their grant, so they go too.
+            // Saved items and watched marks from this tree lose their grant, so
+            // they go too.
             saved.deleteUnderTree(folder.uri)
+            watchedRepo.forgetUnderTree(folder.uri)
             store.removeSource(folder.uri)
             appContext.releaseReadAccess(folder.uri.toUri())
         }
@@ -261,6 +304,21 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { store.toggleLiked(item.uri) }
     }
 
+    /**
+     * Records that [item] has been watched. Once per reel per session, so the
+     * database is not rewritten on every dwell.
+     */
+    fun markWatched(item: ReelMedia) {
+        if (!markedThisSession.add(item.uri)) return
+        viewModelScope.launch { watchedRepo.mark(item.uri) }
+    }
+
+    /** Drops the watched mark for a file that has been deleted. */
+    private suspend fun markWatchedCleanup(uri: String) {
+        markedThisSession.remove(uri)
+        watchedRepo.forget(uri)
+    }
+
     fun completeOnboarding() {
         viewModelScope.launch { store.setOnboarded(true) }
     }
@@ -271,6 +329,9 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
         if (now - lastRefreshAt < REFRESH_COOLDOWN_MS) return
         lastRefreshAt = now
 
+        // Freeze the updated watched set for the next pass before reshuffling,
+        // so reels watched in the run that just ended drop to the bottom.
+        watchedOrder.value = watched.value
         seed.value = System.nanoTime()
         scanTrigger.value = System.nanoTime()
         // New generation: the pager keys its state on this, so a reshuffle
@@ -307,6 +368,7 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
                 carryOver = carryOver.filterNot { it.uri == item.uri }
                 store.setLiked(item.uri, liked = false)
                 saved.deleteUri(item.uri)
+                markWatchedCleanup(item.uri)
                 scanTrigger.value = System.nanoTime()
             }
             _deleteEvents.tryEmit(deleted)

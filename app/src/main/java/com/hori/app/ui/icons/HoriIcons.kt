@@ -68,6 +68,9 @@ object HoriIcons {
     /** Sliders: filter & sort options. */
     val Filter: ImageVector by lazy { icon("Filter", TUNE) }
 
+    /** Four squares: the thumbnail grid / jump overview. */
+    val Grid: ImageVector by lazy { icon("Grid", GRID) }
+
 }
 
 private fun icon(name: String, pathData: String): ImageVector =
@@ -132,3 +135,6 @@ private const val MENU =
 private const val TUNE =
     "M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7z" +
         "m14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z"
+
+private const val GRID =
+    "M3 3h8v8H3V3zm10 0h8v8h-8V3zM3 13h8v8H3v-8zm10 0h8v8h-8v-8z"
