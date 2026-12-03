@@ -7,6 +7,8 @@ import androidx.core.net.toUri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.hori.app.HoriApp
+import com.hori.app.data.MediaFilter
+import com.hori.app.data.MediaSort
 import com.hori.app.data.MediaScanner
 import com.hori.app.data.PreferencesStore
 import com.hori.app.data.ReelMedia
@@ -18,12 +20,14 @@ import com.hori.app.data.releaseReadAccess
 import com.hori.app.data.treeDisplayName
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
@@ -61,8 +65,24 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
     private val _lastReelUri = MutableStateFlow<String?>(null)
     val lastReelUri: StateFlow<String?> = _lastReelUri
 
+    private var persistReelJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            val remembered = runCatching { store.lastReel.first() }.getOrNull()
+            if (remembered != null && _lastReelUri.value == null) {
+                _lastReelUri.value = remembered
+            }
+        }
+    }
+
     fun setLastReelUri(uri: String?) {
         _lastReelUri.value = uri
+        persistReelJob?.cancel()
+        persistReelJob = viewModelScope.launch {
+            delay(REEL_PERSIST_DEBOUNCE_MS)
+            store.setLastReel(uri)
+        }
     }
 
     private val _refreshingGrace = MutableStateFlow(false)
@@ -81,6 +101,35 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val muted: StateFlow<Boolean> = store.muted
         .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
+    /** Which media kinds the feed shows. */
+    val filter: StateFlow<MediaFilter> =
+        store.filterKind.stateIn(viewModelScope, SharingStarted.Eagerly, MediaFilter.ALL)
+
+    /** Playback order for the feed. */
+    val sort: StateFlow<MediaSort> =
+        store.sortMode.stateIn(viewModelScope, SharingStarted.Eagerly, MediaSort.RANDOM)
+
+    /**
+     * Granted folders whose access is gone (revoked by the user, or the grant
+     * was never persisted). The UI offers a reconnect instead of silently
+     * showing an empty or partial feed.
+     */
+    val lostFolders: StateFlow<List<SourceFolder>> =
+        combine(sources, scanTrigger) { folders, _ -> folders }
+            .map { folders ->
+                val granted = withContext(Dispatchers.IO) {
+                    runCatching {
+                        appContext.contentResolver.persistedUriPermissions
+                            .asSequence()
+                            .filter { it.isReadPermission }
+                            .map { it.uri.toString() }
+                            .toHashSet()
+                    }.getOrNull()
+                }
+                if (granted == null) emptyList() else folders.filterNot { it.uri in granted }
+            }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     /** Reels the user double-tapped. */
     val liked: StateFlow<Set<String>> = store.liked
@@ -126,10 +175,19 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
             .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val media: StateFlow<List<ReelMedia>> =
-        combine(scanned, seed, _deletedUris) { list, currentSeed, deleted ->
+        combine(scanned, seed, _deletedUris, store.filterKind, store.sortMode) {
+                list, currentSeed, deleted, currentFilter, currentSort ->
             list.asSequence()
                 .filterNot { it.uri in deleted }
-                .sortedBy { orderKey(it.uri, currentSeed) }
+                .filter { currentFilter.matches(it) }
+                .let { seq ->
+                    when (currentSort) {
+                        MediaSort.RANDOM -> seq.sortedBy { orderKey(it.uri, currentSeed) }
+                        MediaSort.NEWEST -> seq.sortedByDescending { it.lastModified }
+                        MediaSort.OLDEST -> seq.sortedBy { it.lastModified }
+                        MediaSort.NAME -> seq.sortedBy { it.name.lowercase() }
+                    }
+                }
                 .toList()
         }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
@@ -157,6 +215,9 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val name = withContext(Dispatchers.IO) { appContext.treeDisplayName(treeUri) }
             store.addSource(SourceFolder(uri = treeUri.toString(), name = name))
+            // Re-scan and re-check grants even when the tree was already known,
+            // which is what the reconnect flow uses to clear a revoked folder.
+            scanTrigger.value = System.nanoTime()
         }
     }
 
@@ -175,6 +236,24 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setMuted(muted: Boolean) {
         viewModelScope.launch { store.setMuted(muted) }
+    }
+
+    fun setFilter(filter: MediaFilter) {
+        if (this.filter.value == filter) return
+        viewModelScope.launch { store.setFilterKind(filter) }
+        resetFeedStart()
+    }
+
+    fun setSort(sort: MediaSort) {
+        if (this.sort.value == sort) return
+        viewModelScope.launch { store.setSortMode(sort) }
+        resetFeedStart()
+    }
+
+    /** A reorder means the old position is meaningless, so start at the top. */
+    private fun resetFeedStart() {
+        setLastReelUri(null)
+        _refreshGeneration.value += 1
     }
 
     /** Double-tap on a reel. Persisted so likes survive a restart. */
@@ -199,7 +278,7 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
         _refreshGeneration.value += 1
         // A refresh starts the new order at the top; forget the remembered
         // reel so the next feed composition cannot restore an old position.
-        _lastReelUri.value = null
+        setLastReelUri(null)
 
         // Kept true for the whole cooldown, so the button shows its busy state
         // and stays disabled for exactly as long as taps are ignored.
@@ -296,5 +375,8 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
          * cancel the scan the first one started.
          */
         const val REFRESH_COOLDOWN_MS = 1_200L
+
+        /** Coalesces rapid position writes from swipes into one disk write. */
+        const val REEL_PERSIST_DEBOUNCE_MS = 600L
     }
 }

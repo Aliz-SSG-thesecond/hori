@@ -22,7 +22,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -31,6 +33,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -58,6 +61,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.imageLoader
+import com.hori.app.data.MediaFilter
+import com.hori.app.data.MediaSort
 import com.hori.app.data.ReelMedia
 import com.hori.app.data.shareReel
 import com.hori.app.playback.PlayerPool
@@ -112,6 +117,11 @@ fun ReelFeed(
     onDelete: (ReelMedia) -> Unit,
     initialUri: String? = null,
     onCurrentChanged: (String) -> Unit = {},
+    filter: MediaFilter = MediaFilter.ALL,
+    sort: MediaSort = MediaSort.RANDOM,
+    onFilterChange: (MediaFilter) -> Unit = {},
+    onSortChange: (MediaSort) -> Unit = {},
+    lostFolderCount: Int = 0,
     modifier: Modifier = Modifier,
     header: @Composable () -> Unit = {},
 ) {
@@ -209,6 +219,7 @@ fun ReelFeed(
 
     var saveTarget by remember { mutableStateOf<ReelMedia?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
+    var filterOpen by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<ReelMedia?>(null) }
     val currentItem = media.getOrNull(currentPage)
     val currentSaved = currentItem != null && currentItem.uri in save.savedUris
@@ -242,6 +253,40 @@ fun ReelFeed(
 
 
         header()
+
+        // A folder grant can be revoked by the user or the OS (cleared data,
+        // removed SD card). Say so up front instead of showing a mysteriously
+        // shorter feed.
+        if (lostFolderCount > 0) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 8.dp, start = 16.dp, end = 16.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF3A2C12))
+                    .clickable(onClick = onOpenSettings)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Warning,
+                    contentDescription = null,
+                    tint = Color(0xFFFFC66D),
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = if (lostFolderCount == 1) {
+                        "1 folder lost access. Tap to fix."
+                    } else {
+                        "$lostFolderCount folders lost access. Tap to fix."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White,
+                )
+            }
+        }
 
         // The rail and the mute toggle are laid out against the *physical*
         // screen edges. Forcing LTR in this overlay keeps actions on the right
@@ -327,6 +372,14 @@ fun ReelFeed(
                     onOpenSettings()
                 },
             )
+            MenuRow(
+                icon = HoriIcons.Filter,
+                label = "Filter & sort",
+                onClick = {
+                    menuOpen = false
+                    filterOpen = true
+                },
+            )
             if (currentItem != null) {
                 MenuRow(
                     icon = Icons.Filled.Delete,
@@ -358,6 +411,16 @@ fun ReelFeed(
             item = target,
             save = save,
             onDismiss = { saveTarget = null },
+        )
+    }
+
+    if (filterOpen) {
+        FilterSortDialog(
+            filter = filter,
+            sort = sort,
+            onFilterChange = onFilterChange,
+            onSortChange = onSortChange,
+            onDismiss = { filterOpen = false },
         )
     }
 }
@@ -512,4 +575,71 @@ private fun DeleteConfirmDialog(
             }
         },
     )
+}
+
+@Composable
+private fun FilterSortDialog(
+    filter: MediaFilter,
+    sort: MediaSort,
+    onFilterChange: (MediaFilter) -> Unit,
+    onSortChange: (MediaSort) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF1B1B22),
+        titleContentColor = Color.White,
+        textContentColor = Color.White.copy(alpha = 0.85f),
+        title = { Text("Filter & sort") },
+        text = {
+            Column {
+                Text(
+                    text = "Show",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.7f),
+                )
+                ChoiceRow("All", filter == MediaFilter.ALL) { onFilterChange(MediaFilter.ALL) }
+                ChoiceRow("Videos", filter == MediaFilter.VIDEOS) { onFilterChange(MediaFilter.VIDEOS) }
+                ChoiceRow("Photos", filter == MediaFilter.PHOTOS) { onFilterChange(MediaFilter.PHOTOS) }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "Order",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.7f),
+                )
+                ChoiceRow("Random", sort == MediaSort.RANDOM) { onSortChange(MediaSort.RANDOM) }
+                ChoiceRow("Newest first", sort == MediaSort.NEWEST) { onSortChange(MediaSort.NEWEST) }
+                ChoiceRow("Oldest first", sort == MediaSort.OLDEST) { onSortChange(MediaSort.OLDEST) }
+                ChoiceRow("Name (A-Z)", sort == MediaSort.NAME) { onSortChange(MediaSort.NAME) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Done")
+            }
+        },
+    )
+}
+
+@Composable
+private fun ChoiceRow(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = onClick)
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = Color.White,
+        )
+    }
 }

@@ -55,6 +55,7 @@ fun SettingsScreen(
     onToggleMuted: (Boolean) -> Unit,
     onRescan: () -> Unit,
     onCountSaved: suspend (SourceFolder) -> Int,
+    lostFolders: Set<String> = emptySet(),
     onBack: () -> Unit,
 ) {
     val pickFolder = rememberFolderPicker(onAddFolder)
@@ -111,6 +112,8 @@ fun SettingsScreen(
                     folder = folder,
                     media = media,
                     countSaved = onCountSaved,
+                    lost = folder.uri in lostFolders,
+                    onReconnect = pickFolder,
                     onRemove = {
                         removeTarget = folder
                         savedInTarget = null
@@ -253,6 +256,8 @@ private fun FolderEntry(
     folder: SourceFolder,
     media: List<ReelMedia>,
     countSaved: suspend (SourceFolder) -> Int,
+    lost: Boolean,
+    onReconnect: () -> Unit,
     onRemove: () -> Unit,
 ) {
     val prefix = remember(folder.uri) { folder.uri.documentPrefix() }
@@ -267,12 +272,17 @@ private fun FolderEntry(
 
     val base = if (itemCount == 1) "1 item" else "$itemCount items"
     val saved = savedCount
-    val subtitle = if (saved != null && saved > 0) "$base · $saved saved" else base
+    val subtitle = when {
+        lost -> "Access lost — tap to reconnect"
+        saved != null && saved > 0 -> "$base · $saved saved"
+        else -> base
+    }
 
     FolderRow(
         name = folder.name,
         subtitle = subtitle,
         onRemove = onRemove,
+        onClick = if (lost) onReconnect else null,
     )
 }
 

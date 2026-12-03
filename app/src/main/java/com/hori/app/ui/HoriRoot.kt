@@ -44,6 +44,10 @@ fun HoriRoot(viewModel: ReelsViewModel = viewModel()) {
     val savedUris by viewModel.savedUris.collectAsStateWithLifecycle()
     val likedUris by viewModel.liked.collectAsStateWithLifecycle()
     val groupRefreshing by viewModel.groupRefreshing.collectAsStateWithLifecycle()
+    val lastReelUri by viewModel.lastReelUri.collectAsStateWithLifecycle()
+    val filter by viewModel.filter.collectAsStateWithLifecycle()
+    val sort by viewModel.sort.collectAsStateWithLifecycle()
+    val lostFolders by viewModel.lostFolders.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     LaunchedEffect(Unit) {
@@ -106,6 +110,7 @@ fun HoriRoot(viewModel: ReelsViewModel = viewModel()) {
                     onToggleMuted = viewModel::setMuted,
                     onRescan = viewModel::refresh,
                     onCountSaved = viewModel::savedCountInFolder,
+                    lostFolders = lostFolders.map { it.uri }.toSet(),
                     onBack = { route = settingsReturn },
                 )
 
@@ -171,9 +176,13 @@ fun HoriRoot(viewModel: ReelsViewModel = viewModel()) {
                         route = Route.Settings
                     },
                     onDelete = viewModel::deleteMedia,
-                    initialUri = viewModel.lastReelUri.value,
+                    initialUri = lastReelUri,
                     onCurrentChanged = viewModel::setLastReelUri,
-
+                    filter = filter,
+                    sort = sort,
+                    onFilterChange = viewModel::setFilter,
+                    onSortChange = viewModel::setSort,
+                    lostFolderCount = lostFolders.size,
                 )
             }
         }
