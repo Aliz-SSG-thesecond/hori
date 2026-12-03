@@ -1,0 +1,142 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Hori</string>
+
+    <!-- Common actions -->
+    <string name="action_back">بازگشت</string>
+    <string name="action_share">اشتراک‌گذاری</string>
+    <string name="action_like">پسندیدن</string>
+    <string name="action_unlike">برداشتن پسند</string>
+    <string name="action_save">ذخیره</string>
+    <string name="action_saved">ذخیره‌شده</string>
+    <string name="action_more">بیشتر</string>
+    <string name="action_remove">حذف</string>
+    <string name="action_cancel">لغو</string>
+    <string name="action_delete">حذف</string>
+    <string name="action_done">تمام</string>
+    <string name="action_rename">تغییر نام</string>
+    <string name="action_play">پخش</string>
+    <string name="action_pause">توقف</string>
+    <string name="action_skip">رد کردن</string>
+
+    <!-- Playback -->
+    <string name="reels_paused">متوقف</string>
+    <string name="reels_playing">در حال پخش</string>
+    <string name="speed_change_label">تغییر سرعت پخش</string>
+    <string name="speed_description">سرعت پخش %1$s، برای تغییر ضربه بزنید</string>
+    <string name="reel_position">%1$s · %2$d/%3$d</string>
+    <string name="playback_position">موقعیت پخش</string>
+    <string name="unplayable_title">این فایل پخش نمی‌شود</string>
+
+    <!-- Player rail and menu -->
+    <string name="refresh">بازخوانی</string>
+    <string name="mute">بی‌صدا</string>
+    <string name="unmute">باصدا</string>
+    <string name="menu_saved_groups">گروه‌های ذخیره‌شده</string>
+    <string name="menu_settings">تنظیمات</string>
+    <string name="menu_filter_sort">فیلتر و مرتب‌سازی</string>
+    <string name="menu_browse_grid">مرور جدولی</string>
+    <string name="menu_delete_file">حذف این فایل</string>
+    <string name="delete_file_title">حذف فایل؟</string>
+    <string name="delete_file_body">«%1$s» برای همیشه از دستگاه شما حذف می‌شود. این کار قابل بازگشت نیست.</string>
+    <string name="lost_folders_one">دسترسی ۱ پوشه از دست رفته. برای رفع ضربه بزنید.</string>
+    <string name="lost_folders_many">دسترسی %1$d پوشه از دست رفته. برای رفع ضربه بزنید.</string>
+
+    <!-- Filter & sort -->
+    <string name="filter_sort_title">فیلتر و مرتب‌سازی</string>
+    <string name="filter_show">نمایش</string>
+    <string name="filter_all">همه</string>
+    <string name="filter_videos">ویدیوها</string>
+    <string name="filter_photos">عکس‌ها</string>
+    <string name="sort_order">ترتیب</string>
+    <string name="sort_random">تصادفی</string>
+    <string name="sort_newest">جدیدترین اول</string>
+    <string name="sort_oldest">قدیمی‌ترین اول</string>
+    <string name="sort_name">نام (الف-ی)</string>
+
+    <!-- Grid -->
+    <string name="grid_title">همه ریل‌ها</string>
+    <string name="grid_close">بستن جدول</string>
+    <string name="grid_cell_video">%1$s، ویدیو</string>
+    <string name="grid_cell_photo">%1$s، عکس</string>
+    <string name="grid_cell_watched">%1$s، دیده‌شده</string>
+
+    <!-- Empty reels state -->
+    <string name="empty_scanning">در حال گشتن در پوشه‌ها…</string>
+    <string name="empty_no_videos">ویدیویی نیست</string>
+    <string name="empty_no_photos">عکسی نیست</string>
+    <string name="empty_nothing">هنوز چیزی نیست</string>
+    <string name="empty_no_folders">هنوز پوشه‌ای نیست</string>
+    <string name="empty_no_videos_body">پوشه‌های شما عکس دارند اما ویدیو ندارند. برای دیدن آن‌ها به «همه» برگردید.</string>
+    <string name="empty_no_photos_body">پوشه‌های شما ویدیو دارند اما عکس ندارند. برای دیدن آن‌ها به «همه» برگردید.</string>
+    <string name="empty_folder_body">پوشه‌های انتخابی خالی هستند یا فایل‌ها بیش از حد تودرتو هستند.</string>
+    <string name="empty_no_folder_body">برای شروع پوشه‌ای با ویدیو یا عکس انتخاب کنید.</string>
+    <string name="show_all_media">نمایش همه رسانه‌ها</string>
+    <string name="manage_folders">مدیریت پوشه‌ها</string>
+
+    <!-- Settings -->
+    <string name="settings_title">تنظیمات</string>
+    <string name="section_folders">پوشه‌ها</string>
+    <string name="folders_empty">هنوز پوشه‌ای نیست.</string>
+    <string name="add_folder">افزودن پوشه</string>
+    <string name="settings_scanning">در حال پویش پوشه‌ها…</string>
+    <string name="settings_items_found">%1$d مورد پیدا شد، به ترتیب تصادفی پخش می‌شود</string>
+    <string name="section_playback">پخش</string>
+    <string name="start_muted">شروع بی‌صدا</string>
+    <string name="start_muted_subtitle">در طول هر جابه‌جایی حفظ می‌شود</string>
+    <string name="refresh_reshuffle">بازخوانی و ترتیب جدید</string>
+    <string name="section_about">درباره</string>
+    <string name="about_body">Hori ویدیوها و عکس‌ها را مستقیماً از پوشه‌هایی که دسترسی می‌دهید پخش می‌کند. بدون مجوز اینترنت، بدون حساب و بدون تحلیل - هیچ‌چیز آپلود نمی‌شود.</string>
+    <string name="about_remove_note">حذف یک پوشه، مجوز دسترسی اندروید به آن را فوراً لغو می‌کند.</string>
+    <string name="about_version">Hori %1$s</string>
+    <string name="licenses">مجوزهای نرم‌افزارهای متن‌باز</string>
+    <string name="licenses_title">مجوزهای متن‌باز</string>
+    <string name="licenses_body">Hori با این پروژه‌های متن‌باز ساخته شده است:</string>
+    <string name="licenses_list">• Jetpack Compose و Material 3 — مجوز Apache 2.0\n• AndroidX Media3 / ExoPlayer — مجوز Apache 2.0\n• Coil — مجوز Apache 2.0\n• Room — مجوز Apache 2.0\n• DataStore — مجوز Apache 2.0\n\nهمه تحت مجوز Apache License 2.0 منتشر شده‌اند.</string>
+
+    <string name="remove_folder_checking">در حال بررسی آنچه از این پوشه ذخیره شده…</string>
+    <string name="remove_folder_title">«%1$s» حذف شود؟</string>
+    <string name="remove_folder_body">Hori خواندن این پوشه را متوقف و مجوز دسترسی اندروید را لغو می‌کند. خود فایل‌ها روی دستگاه شما می‌مانند.</string>
+    <string name="remove_folder_body_saved">Hori %1$s را از این پوشه فراموش می‌کند و مجوز دسترسی اندروید را لغو می‌کند. خود فایل‌ها روی دستگاه شما می‌مانند.</string>
+    <string name="saved_reels_one">۱ ریل ذخیره‌شده</string>
+    <string name="saved_reels_many">%1$d ریل ذخیره‌شده</string>
+    <string name="folder_access_lost">دسترسی از دست رفته — برای اتصال دوباره ضربه بزنید</string>
+    <string name="folder_items_one">۱ مورد</string>
+    <string name="folder_items_many">%1$d مورد</string>
+    <string name="folder_saved_suffix">%1$s · %2$d ذخیره‌شده</string>
+
+    <!-- Language -->
+    <string name="section_language">زبان</string>
+    <string name="language_system">زبان سیستم</string>
+    <string name="language_english">English</string>
+    <string name="language_persian">فارسی</string>
+
+    <!-- Delete events -->
+    <string name="file_deleted">فایل حذف شد</string>
+    <string name="folder_delete_not_allowed">این پوشه اجازه حذف فایل را نمی‌دهد</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_tagline">ریل‌های شما، از پوشه‌های خودتان.</string>
+    <string name="onboarding_body">محل ویدیوها و عکس‌هایتان را انتخاب کنید. هر زمان می‌توانید در تنظیمات پوشه اضافه یا حذف کنید.</string>
+    <string name="add_another_folder">افزودن پوشه دیگر</string>
+    <string name="choose_folder">انتخاب پوشه</string>
+    <string name="start_watching">شروع تماشا</string>
+    <string name="scanning_now">در حال پویش…</string>
+    <string name="onboarding_privacy">Hori مجوز اینترنت ندارد. هر چیزی که می‌بینید مستقیماً از پوشه‌های اعطاشده خوانده می‌شود - چیزی آپلود نمی‌شود و حسابی وجود ندارد.</string>
+    <string name="folder_empty">خالی</string>
+
+    <!-- Saved groups -->
+    <string name="groups_title">ذخیره‌شده</string>
+    <string name="groups_empty">هنوز گروهی نیست. برای شروع ذخیره، روی نشانک یک ریل ضربه بزنید.</string>
+    <string name="rename_group">تغییر نام گروه</string>
+    <string name="delete_group_title">«%1$s» حذف شود؟</string>
+    <string name="delete_group_body">گروه و %1$s آن از Hori حذف می‌شوند. فایل‌های اصلی روی دستگاه شما می‌مانند.</string>
+    <string name="group_items_one">۱ مورد</string>
+    <string name="group_items_many">%1$d مورد</string>
+    <string name="group_empty">هنوز چیزی اینجا ذخیره نشده.</string>
+
+    <!-- Save sheet -->
+    <string name="save_to">ذخیره در…</string>
+    <string name="new_group">گروه جدید</string>
+    <string name="create_and_save">ایجاد و ذخیره</string>
+</resources>

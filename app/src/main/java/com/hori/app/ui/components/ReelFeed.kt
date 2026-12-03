@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -56,6 +57,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -66,6 +69,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import com.hori.app.data.MediaFilter
 import com.hori.app.data.MediaSort
+import com.hori.app.R
 import com.hori.app.data.ReelMedia
 import com.hori.app.data.shareReel
 import com.hori.app.playback.PlayerPool
@@ -84,12 +88,12 @@ private const val PRELOAD_POSTERS = 3
 private const val WATCH_MARK_MS = 1_500L
 
 /**
- * Rail geometry. Slightly smaller than before, with a wider gap so a thumb can
- * find each control without neighbouring buttons bleeding together.
+ * Rail geometry. Buttons keep the 48dp minimum touch target; the gap is trimmed
+ * so a thumb can still find each control without bleeding into the next.
  */
-private val RAIL_BUTTON_SIZE = 42.dp
+private val RAIL_BUTTON_SIZE = 48.dp
 private val RAIL_ICON_SIZE = 20.dp
-private val RAIL_GAP = 14.dp
+private val RAIL_GAP = 8.dp
 private val RAIL_EDGE_PADDING = 12.dp
 private val RAIL_BOTTOM_PADDING = 96.dp
 
@@ -308,9 +312,9 @@ fun ReelFeed(
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = if (lostFolderCount == 1) {
-                        "1 folder lost access. Tap to fix."
+                        stringResource(R.string.lost_folders_one)
                     } else {
-                        "$lostFolderCount folders lost access. Tap to fix."
+                        stringResource(R.string.lost_folders_many, lostFolderCount)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = Color.White,
@@ -358,7 +362,7 @@ fun ReelFeed(
                         } else {
                             Icon(
                                 imageVector = Icons.Filled.Refresh,
-                                contentDescription = "Refresh",
+                                contentDescription = stringResource(R.string.refresh),
                                 tint = Color.White,
                                 modifier = Modifier.size(RAIL_ICON_SIZE),
                             )
@@ -368,7 +372,11 @@ fun ReelFeed(
                     RailButton(onClick = onToggleMute) {
                         Icon(
                             imageVector = if (muted) HoriIcons.VolumeOff else HoriIcons.VolumeUp,
-                            contentDescription = if (muted) "Unmute" else "Mute",
+                            contentDescription = if (muted) {
+                                stringResource(R.string.unmute)
+                            } else {
+                                stringResource(R.string.mute)
+                            },
                             tint = Color.White,
                             modifier = Modifier.size(RAIL_ICON_SIZE),
                         )
@@ -403,7 +411,7 @@ fun ReelFeed(
         ) {
             MenuRow(
                 icon = HoriIcons.Collections,
-                label = "Saved groups",
+                label = stringResource(R.string.menu_saved_groups),
                 onClick = {
                     menuOpen = false
                     onOpenLibrary()
@@ -411,7 +419,7 @@ fun ReelFeed(
             )
             MenuRow(
                 icon = Icons.Outlined.Settings,
-                label = "Settings",
+                label = stringResource(R.string.menu_settings),
                 onClick = {
                     menuOpen = false
                     onOpenSettings()
@@ -419,7 +427,7 @@ fun ReelFeed(
             )
             MenuRow(
                 icon = HoriIcons.Filter,
-                label = "Filter & sort",
+                label = stringResource(R.string.menu_filter_sort),
                 onClick = {
                     menuOpen = false
                     filterOpen = true
@@ -427,7 +435,7 @@ fun ReelFeed(
             )
             MenuRow(
                 icon = HoriIcons.Grid,
-                label = "Browse grid",
+                label = stringResource(R.string.menu_browse_grid),
                 onClick = {
                     menuOpen = false
                     gridOpen = true
@@ -436,7 +444,7 @@ fun ReelFeed(
             if (currentItem != null) {
                 MenuRow(
                     icon = Icons.Filled.Delete,
-                    label = "Delete this file",
+                    label = stringResource(R.string.menu_delete_file),
                     tint = Color(0xFFFF6B6B),
                     onClick = {
                         menuOpen = false
@@ -497,7 +505,11 @@ private fun ActionRail(
         RailButton(onClick = onToggleLike, enabled = enabled) {
             Icon(
                 imageVector = if (liked) HoriIcons.Heart else HoriIcons.HeartOutline,
-                contentDescription = if (liked) "Unlike" else "Like",
+                contentDescription = if (liked) {
+                    stringResource(R.string.action_unlike)
+                } else {
+                    stringResource(R.string.action_like)
+                },
                 tint = if (liked) Color(0xFFFF2D55) else Color.White,
                 modifier = Modifier.size(RAIL_ICON_SIZE),
             )
@@ -505,7 +517,7 @@ private fun ActionRail(
         RailButton(onClick = onShare, enabled = enabled) {
             Icon(
                 imageVector = Icons.Outlined.Share,
-                contentDescription = "Share",
+                contentDescription = stringResource(R.string.action_share),
                 tint = Color.White,
                 modifier = Modifier.size(RAIL_ICON_SIZE),
             )
@@ -513,7 +525,11 @@ private fun ActionRail(
         RailButton(onClick = onSave, enabled = enabled) {
             Icon(
                 imageVector = if (saved) HoriIcons.Bookmark else HoriIcons.BookmarkBorder,
-                contentDescription = if (saved) "Saved" else "Save",
+                contentDescription = if (saved) {
+                    stringResource(R.string.action_saved)
+                } else {
+                    stringResource(R.string.action_save)
+                },
                 tint = Color.White,
                 modifier = Modifier.size(RAIL_ICON_SIZE),
             )
@@ -521,7 +537,7 @@ private fun ActionRail(
         RailButton(onClick = onOpenMenu) {
             Icon(
                 imageVector = HoriIcons.Menu,
-                contentDescription = "More",
+                contentDescription = stringResource(R.string.action_more),
                 tint = Color.White,
                 modifier = Modifier.size(RAIL_ICON_SIZE),
             )
@@ -610,21 +626,18 @@ private fun DeleteConfirmDialog(
         containerColor = Color(0xFF1B1B22),
         titleContentColor = Color.White,
         textContentColor = Color.White.copy(alpha = 0.8f),
-        title = { Text("Delete file?") },
+        title = { Text(stringResource(R.string.delete_file_title)) },
         text = {
-            Text(
-                "\"${item.name}\" will be permanently deleted from your device. " +
-                    "This cannot be undone.",
-            )
+            Text(stringResource(R.string.delete_file_body, item.name))
         },
         confirmButton = {
             TextButton(onClick = onConfirm) {
-                Text("Delete", color = Color(0xFFFF6B6B))
+                Text(stringResource(R.string.action_delete), color = Color(0xFFFF6B6B))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text(stringResource(R.string.action_cancel))
             }
         },
     )
@@ -643,32 +656,46 @@ private fun FilterSortDialog(
         containerColor = Color(0xFF1B1B22),
         titleContentColor = Color.White,
         textContentColor = Color.White.copy(alpha = 0.85f),
-        title = { Text("Filter & sort") },
+        title = { Text(stringResource(R.string.filter_sort_title)) },
         text = {
             Column {
                 Text(
-                    text = "Show",
+                    text = stringResource(R.string.filter_show),
                     style = MaterialTheme.typography.labelSmall,
                     color = Color.White.copy(alpha = 0.7f),
                 )
-                ChoiceRow("All", filter == MediaFilter.ALL) { onFilterChange(MediaFilter.ALL) }
-                ChoiceRow("Videos", filter == MediaFilter.VIDEOS) { onFilterChange(MediaFilter.VIDEOS) }
-                ChoiceRow("Photos", filter == MediaFilter.PHOTOS) { onFilterChange(MediaFilter.PHOTOS) }
+                ChoiceRow(stringResource(R.string.filter_all), filter == MediaFilter.ALL) {
+                    onFilterChange(MediaFilter.ALL)
+                }
+                ChoiceRow(stringResource(R.string.filter_videos), filter == MediaFilter.VIDEOS) {
+                    onFilterChange(MediaFilter.VIDEOS)
+                }
+                ChoiceRow(stringResource(R.string.filter_photos), filter == MediaFilter.PHOTOS) {
+                    onFilterChange(MediaFilter.PHOTOS)
+                }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "Order",
+                    text = stringResource(R.string.sort_order),
                     style = MaterialTheme.typography.labelSmall,
                     color = Color.White.copy(alpha = 0.7f),
                 )
-                ChoiceRow("Random", sort == MediaSort.RANDOM) { onSortChange(MediaSort.RANDOM) }
-                ChoiceRow("Newest first", sort == MediaSort.NEWEST) { onSortChange(MediaSort.NEWEST) }
-                ChoiceRow("Oldest first", sort == MediaSort.OLDEST) { onSortChange(MediaSort.OLDEST) }
-                ChoiceRow("Name (A-Z)", sort == MediaSort.NAME) { onSortChange(MediaSort.NAME) }
+                ChoiceRow(stringResource(R.string.sort_random), sort == MediaSort.RANDOM) {
+                    onSortChange(MediaSort.RANDOM)
+                }
+                ChoiceRow(stringResource(R.string.sort_newest), sort == MediaSort.NEWEST) {
+                    onSortChange(MediaSort.NEWEST)
+                }
+                ChoiceRow(stringResource(R.string.sort_oldest), sort == MediaSort.OLDEST) {
+                    onSortChange(MediaSort.OLDEST)
+                }
+                ChoiceRow(stringResource(R.string.sort_name), sort == MediaSort.NAME) {
+                    onSortChange(MediaSort.NAME)
+                }
             }
         },
         confirmButton = {
             TextButton(onClick = onDismiss) {
-                Text("Done")
+                Text(stringResource(R.string.action_done))
             }
         },
     )
@@ -683,11 +710,15 @@ private fun ChoiceRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                onClick = onClick,
+            )
             .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        RadioButton(selected = selected, onClick = onClick)
+        RadioButton(selected = selected, onClick = null)
         Spacer(Modifier.width(4.dp))
         Text(
             text = label,

@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.hori.app.R
 import com.hori.app.ui.components.SaveActions
 import com.hori.app.ui.screens.GroupFeedScreen
 import com.hori.app.ui.screens.GroupsScreen
@@ -55,7 +56,9 @@ fun HoriRoot(viewModel: ReelsViewModel = viewModel()) {
         viewModel.deleteEvents.collect { deleted ->
             Toast.makeText(
                 context,
-                if (deleted) "File deleted" else "This folder doesn't allow deleting files",
+                context.getString(
+                    if (deleted) R.string.file_deleted else R.string.folder_delete_not_allowed,
+                ),
                 Toast.LENGTH_SHORT,
             ).show()
         }

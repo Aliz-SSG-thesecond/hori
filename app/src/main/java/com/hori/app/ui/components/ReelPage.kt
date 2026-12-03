@@ -12,6 +12,10 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -50,13 +54,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalViewConfiguration
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -74,6 +81,7 @@ import androidx.media3.common.Player
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import coil.compose.AsyncImagePainter
+import com.hori.app.R
 import com.hori.app.data.MediaKind
 import com.hori.app.data.PlaybackMemory
 import com.hori.app.data.ReelMedia
@@ -278,7 +286,13 @@ private fun VideoReel(
         showHeart = false
     }
 
-    val likeAction = CustomAccessibilityAction("Like") {
+    val likeLabel = stringResource(R.string.action_like)
+    val playLabel = stringResource(R.string.action_play)
+    val pauseLabel = stringResource(R.string.action_pause)
+    val pausedLabel = stringResource(R.string.reels_paused)
+    val playingLabel = stringResource(R.string.reels_playing)
+
+    val likeAction = CustomAccessibilityAction(likeLabel) {
         onToggleLike()
         true
     }
@@ -311,9 +325,9 @@ private fun VideoReel(
                     )
                 }
                 .semantics {
-                    contentDescription = if (paused) "Paused" else "Playing"
+                    contentDescription = if (paused) pausedLabel else playingLabel
                     role = Role.Button
-                    onClick(label = if (paused) "Play" else "Pause") {
+                    onClick(label = if (paused) playLabel else pauseLabel) {
                         paused = !paused
                         true
                     }
@@ -385,7 +399,7 @@ private fun VideoReel(
         ) {
             Icon(
                 imageVector = Icons.Filled.PlayArrow,
-                contentDescription = "Play",
+                contentDescription = playLabel,
                 tint = Color.White.copy(alpha = 0.9f),
                 modifier = Modifier
                     .size(72.dp)
@@ -457,10 +471,16 @@ private fun ImageReel(
     onSkip: () -> Unit = {},
 ) {
     val haptics = LocalHapticFeedback.current
+    val likeLabel = stringResource(R.string.action_like)
     var heartTick by remember(item.uri) { mutableIntStateOf(0) }
     var showHeart by remember(item.uri) { mutableStateOf(false) }
     var failed by remember(item.uri) { mutableStateOf(false) }
     val photoRequest = rememberReelImageRequest(item)
+
+    // Pinch-to-zoom state. Per item, so moving to the next photo always starts
+    // unzoomed, and reset when this page goes inactive.
+    var scale by remember(item.uri) { mutableFloatStateOf(1f) }
+    var offset by remember(item.uri) { mutableStateOf(Offset.Zero) }
 
     // Photos behave like Instagram's photo reels: a slow, almost subliminal
     // drift rather than a hard static frame. Driving it from an Animatable (not
@@ -471,6 +491,8 @@ private fun ImageReel(
     LaunchedEffect(active, item.uri) {
         if (!active) {
             drift.snapTo(1f)
+            scale = 1f
+            offset = Offset.Zero
             return@LaunchedEffect
         }
         while (true) {
@@ -500,14 +522,53 @@ private fun ImageReel(
                 // Read inside the layer block so the drift invalidates the layer
                 // instead of recomposing the page every frame.
                 .graphicsLayer {
-                    scaleX = drift.value
-                    scaleY = drift.value
+                    scaleX = drift.value * scale
+                    scaleY = drift.value * scale
+                    translationX = offset.x
+                    translationY = offset.y
                 },
         )
 
         Box(
             Modifier
                 .fillMaxSize()
+                // Pinch to zoom, and pan only once zoomed. At 1× no gesture is
+                // consumed, so a single-finger drag still reaches the vertical
+                // pager beneath this page.
+                .pointerInput(item.uri) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        var event: PointerEvent
+                        do {
+                            event = awaitPointerEvent()
+                            val pointers = event.changes.count { it.pressed }
+                            val zoomed = scale > 1.01f
+                            if (pointers >= 2 || zoomed) {
+                                val zoomChange = event.calculateZoom()
+                                val panChange = event.calculatePan()
+                                if (zoomChange != 1f || panChange != Offset.Zero) {
+                                    val newScale = (scale * zoomChange).coerceIn(1f, 4f)
+                                    val maxX = (newScale - 1f) * size.width / 2f
+                                    val maxY = (newScale - 1f) * size.height / 2f
+                                    offset = if (newScale <= 1f) {
+                                        Offset.Zero
+                                    } else {
+                                        Offset(
+                                            (offset.x + panChange.x).coerceIn(-maxX, maxX),
+                                            (offset.y + panChange.y).coerceIn(-maxY, maxY),
+                                        )
+                                    }
+                                    scale = newScale
+                                    event.changes.forEach { it.consume() }
+                                }
+                            }
+                        } while (event.changes.any { it.pressed })
+                        if (scale <= 1.01f) {
+                            scale = 1f
+                            offset = Offset.Zero
+                        }
+                    }
+                }
                 .pointerInput(item.uri) {
                     detectTapGestures(
                         onDoubleTap = {
@@ -519,7 +580,7 @@ private fun ImageReel(
                 }
                 .semantics {
                     customActions = listOf(
-                        CustomAccessibilityAction("Like") {
+                        CustomAccessibilityAction(likeLabel) {
                             onToggleLike()
                             true
                         },
@@ -578,7 +639,7 @@ private fun UnplayableOverlay(
         )
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "Can't play this file",
+            text = stringResource(R.string.unplayable_title),
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
             color = Color.White,
@@ -593,7 +654,7 @@ private fun UnplayableOverlay(
         )
         Spacer(Modifier.height(8.dp))
         TextButton(onClick = onSkip) {
-            Text("Skip", color = Color.White)
+            Text(stringResource(R.string.action_skip), color = Color.White)
         }
     }
 }
@@ -642,7 +703,7 @@ private fun ReelOverlay(
             Column(Modifier.weight(1f)) {
                 Text(
                     text = if (count > 0) {
-                        "${item.folder} · ${index + 1}/$count"
+                        stringResource(R.string.reel_position, item.folder, index + 1, count)
                     } else {
                         item.folder
                     },
@@ -673,6 +734,7 @@ private fun ReelOverlay(
 @Composable
 private fun SpeedChip(speed: Float, onCycle: () -> Unit) {
     val label = if (speed == speed.toInt().toFloat()) "${speed.toInt()}×" else "$speed×"
+    val description = stringResource(R.string.speed_description, label)
     Text(
         text = label,
         color = Color.White,
@@ -680,9 +742,14 @@ private fun SpeedChip(speed: Float, onCycle: () -> Unit) {
         modifier = Modifier
             .clip(RoundedCornerShape(50))
             .background(Color.Black.copy(alpha = 0.45f))
-            .clickable(onClickLabel = "Change playback speed", onClick = onCycle)
+            .clickable(
+                onClickLabel = stringResource(R.string.speed_change_label),
+                onClick = onCycle,
+            )
             .padding(horizontal = 10.dp, vertical = 4.dp)
-            .semantics { contentDescription = "Playback speed $label, tap to change" },
+            .semantics {
+                contentDescription = description
+            },
     )
 }
 
@@ -699,12 +766,13 @@ private fun Scrubber(
     modifier: Modifier = Modifier,
 ) {
     var widthPx by remember { mutableIntStateOf(1) }
+    val positionLabel = stringResource(R.string.playback_position)
 
     Box(
         modifier = modifier
             .height(24.dp)
             .progressSemantics(progress)
-            .semantics { contentDescription = "Playback position" }
+            .semantics { contentDescription = positionLabel }
             .onSizeChanged { widthPx = it.width.coerceAtLeast(1) }
             .pointerInput(Unit) {
                 detectHorizontalDragGestures(

@@ -18,8 +18,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.hori.app.R
 import com.hori.app.data.MediaFilter
 import com.hori.app.data.MediaSort
 import com.hori.app.data.ReelMedia
@@ -112,7 +114,7 @@ private fun EmptyReels(
                 )
                 Spacer(Modifier.height(20.dp))
                 Text(
-                    text = "Looking through your folders…",
+                    text = stringResource(R.string.empty_scanning),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -125,27 +127,29 @@ private fun EmptyReels(
                 )
                 Spacer(Modifier.height(20.dp))
                 Text(
-                    text = when {
-                        hasSources && filter == MediaFilter.VIDEOS -> "No videos here"
-                        hasSources && filter == MediaFilter.PHOTOS -> "No photos here"
-                        hasSources -> "Nothing here yet"
-                        else -> "No folders yet"
-                    },
+                    text = stringResource(
+                        when {
+                            hasSources && filter == MediaFilter.VIDEOS -> R.string.empty_no_videos
+                            hasSources && filter == MediaFilter.PHOTOS -> R.string.empty_no_photos
+                            hasSources -> R.string.empty_nothing
+                            else -> R.string.empty_no_folders
+                        },
+                    ),
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onBackground,
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = when {
-                        hasSources && filter == MediaFilter.VIDEOS ->
-                            "Your folders have photos but no videos. Switch back to All to see them."
-                        hasSources && filter == MediaFilter.PHOTOS ->
-                            "Your folders have videos but no photos. Switch back to All to see them."
-                        hasSources ->
-                            "The folders you picked are empty, or the media is nested too deeply."
-                        else ->
-                            "Choose a folder with videos or photos to get started."
-                    },
+                    text = stringResource(
+                        when {
+                            hasSources && filter == MediaFilter.VIDEOS ->
+                                R.string.empty_no_videos_body
+                            hasSources && filter == MediaFilter.PHOTOS ->
+                                R.string.empty_no_photos_body
+                            hasSources -> R.string.empty_folder_body
+                            else -> R.string.empty_no_folder_body
+                        },
+                    ),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
@@ -153,12 +157,12 @@ private fun EmptyReels(
                 Spacer(Modifier.height(24.dp))
                 if (hasSources && filter != MediaFilter.ALL) {
                     Button(onClick = onClearFilter) {
-                        Text("Show all media")
+                        Text(stringResource(R.string.show_all_media))
                     }
                     Spacer(Modifier.height(8.dp))
                 }
                 Button(onClick = onOpenSettings) {
-                    Text("Manage folders")
+                    Text(stringResource(R.string.manage_folders))
                 }
             }
         }

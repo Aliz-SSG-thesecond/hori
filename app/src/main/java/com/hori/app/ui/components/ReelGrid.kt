@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -47,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
+import com.hori.app.R
 import com.hori.app.data.MediaKind
 import com.hori.app.data.ReelMedia
 
@@ -89,7 +91,7 @@ fun ReelGrid(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "All reels",
+                        text = stringResource(R.string.grid_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White,
@@ -108,7 +110,7 @@ fun ReelGrid(
                     IconButton(onClick = onDismiss) {
                         Icon(
                             imageVector = Icons.Outlined.Close,
-                            contentDescription = "Close grid",
+                            contentDescription = stringResource(R.string.grid_close),
                             tint = Color.White,
                         )
                     }
@@ -158,11 +160,11 @@ private fun GridCell(
         reelThumbRequest(context, item, thumbPx)
     }
 
-    val label = buildString {
-        append(item.name)
-        append(if (item.kind == MediaKind.VIDEO) ", video" else ", photo")
-        if (watched) append(", watched")
-    }
+    val kindLabel = stringResource(
+        if (item.kind == MediaKind.VIDEO) R.string.grid_cell_video else R.string.grid_cell_photo,
+        item.name,
+    )
+    val label = if (watched) stringResource(R.string.grid_cell_watched, kindLabel) else kindLabel
 
     Box(
         modifier = Modifier
