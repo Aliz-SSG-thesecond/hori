@@ -58,6 +58,13 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
     private val scanTrigger = MutableStateFlow(System.nanoTime())
     private val seed = MutableStateFlow(System.nanoTime())
     private val _scanning = MutableStateFlow(false)
+    private val _lastReelUri = MutableStateFlow<String?>(null)
+    val lastReelUri: StateFlow<String?> = _lastReelUri
+
+    fun setLastReelUri(uri: String?) {
+        _lastReelUri.value = uri
+    }
+
     private val _refreshingGrace = MutableStateFlow(false)
 
     /**
@@ -78,7 +85,7 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Reels the user double-tapped. */
     val liked: StateFlow<Set<String>> = store.liked
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     /** `null` while the first DataStore read is in flight, so routing can wait. */
     val onboarded: StateFlow<Boolean?> = store.onboarded
@@ -91,11 +98,11 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
      */
     val groups: StateFlow<List<SavedGroup>?> = saved.groups
         .map { it as List<SavedGroup>? }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     /** Every uri that lives in at least one group; drives the save indicator. */
     val savedUris: StateFlow<Set<String>> = saved.savedUris
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     private val scanned: StateFlow<List<ReelMedia>> =
         combine(sources, scanTrigger) { folders, _ -> folders }
@@ -117,7 +124,7 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 }
             }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+            .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val media: StateFlow<List<ReelMedia>> =
         combine(scanned, seed, _deletedUris) { list, currentSeed, deleted ->
@@ -125,12 +132,12 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
                 .filterNot { it.uri in deleted }
                 .sortedBy { orderKey(it.uri, currentSeed) }
                 .toList()
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
 
     val refreshing: StateFlow<Boolean> =
         combine(_refreshingGrace, scanning) { grace, isScanning -> grace || isScanning }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+            .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     private val _refreshGeneration = MutableStateFlow(0L)
     /** Increments on every accepted refresh; the pager rebuilds its state on it. */
@@ -191,6 +198,9 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
         // New generation: the pager keys its state on this, so a reshuffle
         // lands back at the first reel.
         _refreshGeneration.value += 1
+        // A refresh starts the new order at the top; forget the remembered
+        // reel so the next feed composition cannot restore an old position.
+        _lastReelUri.value = null
 
         // Kept true for the whole cooldown, so the button shows its busy state
         // and stays disabled for exactly as long as taps are ignored.

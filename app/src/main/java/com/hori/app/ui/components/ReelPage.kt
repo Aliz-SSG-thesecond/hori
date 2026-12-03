@@ -545,16 +545,6 @@ private fun ReelOverlay(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-
-            if (liked) {
-                Spacer(Modifier.width(8.dp))
-                Icon(
-                    imageVector = Icons.Filled.Favorite,
-                    contentDescription = "Liked",
-                    tint = Color(0xFFFF2D55),
-                    modifier = Modifier.size(16.dp),
-                )
-            }
         }
 
         if (scrubber != null) {

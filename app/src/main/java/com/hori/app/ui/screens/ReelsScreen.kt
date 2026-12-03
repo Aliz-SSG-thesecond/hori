@@ -39,6 +39,8 @@ fun ReelsScreen(
     onOpenLibrary: () -> Unit,
     onOpenSettings: () -> Unit,
     onDelete: (ReelMedia) -> Unit,
+    initialUri: String? = null,
+    onCurrentChanged: (String) -> Unit = {},
 ) {
     if (media.isEmpty()) {
         EmptyReels(
@@ -60,6 +62,8 @@ fun ReelsScreen(
         onOpenLibrary = onOpenLibrary,
         onOpenSettings = onOpenSettings,
         onDelete = onDelete,
+        initialUri = initialUri,
+        onCurrentChanged = onCurrentChanged,
     )
 }
 

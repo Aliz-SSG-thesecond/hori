@@ -171,6 +171,9 @@ fun HoriRoot(viewModel: ReelsViewModel = viewModel()) {
                         route = Route.Settings
                     },
                     onDelete = viewModel::deleteMedia,
+                    initialUri = viewModel.lastReelUri.value,
+                    onCurrentChanged = viewModel::setLastReelUri,
+
                 )
             }
         }

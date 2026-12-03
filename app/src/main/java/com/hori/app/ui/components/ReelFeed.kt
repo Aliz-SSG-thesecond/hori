@@ -32,7 +32,6 @@ import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -42,6 +41,8 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -64,6 +65,9 @@ import com.hori.app.ui.icons.HoriIcons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.CircularProgressIndicator
 
 /** Posters warmed up front, matching the composed page window. */
 private const val PRELOAD_POSTERS = 3
@@ -106,6 +110,8 @@ fun ReelFeed(
     onOpenLibrary: () -> Unit,
     onOpenSettings: () -> Unit,
     onDelete: (ReelMedia) -> Unit,
+    initialUri: String? = null,
+    onCurrentChanged: (String) -> Unit = {},
     modifier: Modifier = Modifier,
     header: @Composable () -> Unit = {},
 ) {
@@ -140,9 +146,54 @@ fun ReelFeed(
     // A refresh reorders the whole list. Rebuilding the state guarantees the
     // pager comes back at the top instead of holding an index that now points
     // at a different reel (which let the user scroll "up" from the first one).
-    val pagerState = key(refreshGeneration) { rememberPagerState { media.size } }
+    // Start on the remembered reel directly, so returning from Settings /
+    // Saved groups shows the same reel on the first frame instead of flashing
+    // the top of the list and then scrolling.
+    val pagerState = key(refreshGeneration) {
+        // Resolve the remembered reel once per pager generation, not on every
+        // scroll frame, so this stays cheap even with thousands of reels.
+        val startPage = remember(initialUri) {
+            initialUri?.let { uri -> media.indexOfFirst { it.uri == uri } }
+                ?.takeIf { it >= 0 }
+                ?: 0
+        }
+        rememberPagerState(initialPage = startPage) { media.size }
+    }
     val scrolling = pagerState.isScrollInProgress
     val currentPage = pagerState.currentPage
+    var restored by remember { mutableStateOf(false) }
+    val latestPagerState by rememberUpdatedState(pagerState)
+    val latestMedia by rememberUpdatedState(media)
+    val latestOnCurrent by rememberUpdatedState(onCurrentChanged)
+
+    // Restore the reel the user was watching when they last left this feed.
+    LaunchedEffect(media, initialUri) {
+        if (restored || media.isEmpty()) return@LaunchedEffect
+        val idx = initialUri?.let { u -> media.indexOfFirst { it.uri == u } } ?: -1
+        if (idx >= 0) {
+            pagerState.scrollToPage(idx)
+            restored = true
+        }
+    }
+
+    // Persist the visible reel every time the pager settles. This is the write
+    // path that makes leaving to Settings / Saved groups / Library and coming
+    // back land on the same reel. It runs continuously (not only at teardown)
+    // so a stale page can never be what ends up remembered.
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }.collect { page ->
+            latestMedia.getOrNull(page)?.let { latestOnCurrent(it.uri) }
+        }
+    }
+
+    // Belt-and-braces: capture the live page one last time if the feed is torn
+    // down before the settled-page flow reports.
+    DisposableEffect(Unit) {
+        onDispose {
+            latestMedia.getOrNull(latestPagerState.currentPage)
+                ?.let { latestOnCurrent(it.uri) }
+        }
+    }
 
     // Warm the first posters before the pager asks for them, so the very first
     // frame is a decoded bitmap instead of a MediaMetadataRetriever stall.
@@ -168,32 +219,27 @@ fun ReelFeed(
             .fillMaxSize()
             .background(Color.Black),
     ) {
-        PullToRefreshBox(
-            isRefreshing = isRefreshing,
-            onRefresh = onRefresh,
+        VerticalPager(
+            state = pagerState,
+            // Keying by uri keeps the same reel composed when the list grows
+            // underneath a running scan.
+            key = { index -> media[index].uri },
+            beyondViewportPageCount = 1,
             modifier = Modifier.fillMaxSize(),
-        ) {
-            VerticalPager(
-                state = pagerState,
-                // Keying by uri keeps the same reel composed when the list grows
-                // underneath a running scan.
-                key = { index -> media[index].uri },
-                beyondViewportPageCount = 1,
-                modifier = Modifier.fillMaxSize(),
-            ) { index ->
-                val item = media[index]
-                ReelPage(
-                    item = item,
-                    index = index,
-                    count = media.size,
-                    active = foreground && !scrolling && index == currentPage,
-                    muted = muted,
-                    liked = item.uri in save.likedUris,
-                    pool = pool,
-                    onToggleLike = { save.toggleLike(item) },
-                )
-            }
+        ) { index ->
+            val item = media[index]
+            ReelPage(
+                item = item,
+                index = index,
+                count = media.size,
+                active = foreground && !scrolling && index == currentPage,
+                muted = muted,
+                liked = item.uri in save.likedUris,
+                pool = pool,
+                onToggleLike = { save.toggleLike(item) },
+            )
         }
+
 
         header()
 
@@ -216,20 +262,45 @@ fun ReelFeed(
                         .padding(end = RAIL_EDGE_PADDING, bottom = RAIL_BOTTOM_PADDING),
                 )
 
-                RailButton(
-                    onClick = onToggleMute,
+                Column(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .navigationBarsPadding()
                         .padding(start = RAIL_EDGE_PADDING, bottom = RAIL_BOTTOM_PADDING),
+                    verticalArrangement = Arrangement.spacedBy(RAIL_GAP),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Icon(
-                        imageVector = if (muted) HoriIcons.VolumeOff else HoriIcons.VolumeUp,
-                        contentDescription = if (muted) "Unmute" else "Mute",
-                        tint = Color.White,
-                        modifier = Modifier.size(RAIL_ICON_SIZE),
-                    )
+                    RailButton(
+                        onClick = onRefresh,
+                        enabled = !isRefreshing,
+                    ) {
+                        if (isRefreshing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = Color.White,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.Refresh,
+                                contentDescription = "Refresh",
+                                tint = Color.White,
+                                modifier = Modifier.size(RAIL_ICON_SIZE),
+                            )
+                        }
+                    }
+
+                    RailButton(onClick = onToggleMute) {
+                        Icon(
+                            imageVector = if (muted) HoriIcons.VolumeOff else HoriIcons.VolumeUp,
+                            contentDescription = if (muted) "Unmute" else "Mute",
+                            tint = Color.White,
+                            modifier = Modifier.size(RAIL_ICON_SIZE),
+                        )
+                    }
                 }
+
+
             }
         }
     }
