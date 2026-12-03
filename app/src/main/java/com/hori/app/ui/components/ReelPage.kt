@@ -1,6 +1,5 @@
 package com.hori.app.ui.components
 
-import android.view.ViewGroup
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.core.Animatable
@@ -78,7 +77,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
-import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import coil.compose.AsyncImagePainter
 import com.hori.app.R
@@ -86,7 +84,9 @@ import com.hori.app.data.MediaKind
 import com.hori.app.data.PlaybackMemory
 import com.hori.app.data.ReelMedia
 import com.hori.app.playback.PlayerPool
+import com.hori.app.playback.PlayerViewPool
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 
 /**
  * One full-screen page of the reel pager.
@@ -104,6 +104,7 @@ fun ReelPage(
     muted: Boolean,
     liked: Boolean,
     pool: PlayerPool,
+    viewPool: PlayerViewPool,
     onToggleLike: () -> Unit,
     onSkip: () -> Unit = {},
     modifier: Modifier = Modifier,
@@ -118,6 +119,7 @@ fun ReelPage(
                 muted = muted,
                 liked = liked,
                 pool = pool,
+                viewPool = viewPool,
                 onToggleLike = onToggleLike,
                 onSkip = onSkip,
             )
@@ -163,10 +165,12 @@ private fun VideoReel(
     muted: Boolean,
     liked: Boolean,
     pool: PlayerPool,
+    viewPool: PlayerViewPool,
     onToggleLike: () -> Unit,
     onSkip: () -> Unit = {},
 ) {
     val player = remember(item.uri) { pool.acquire() }
+    val playerView = remember(item.uri) { viewPool.acquire() }
     val haptics = LocalHapticFeedback.current
     val viewConfiguration = LocalViewConfiguration.current
     val posterRequest = rememberReelImageRequest(item)
@@ -194,15 +198,15 @@ private fun VideoReel(
             // Keep where they left off for the next time this page is built.
             PlaybackMemory.rememberPosition(item.uri, player.currentPosition)
             pool.release(player)
+            viewPool.release(playerView)
         }
     }
 
+    // Effect 1: install the media item only. It has no suspension point, so it
+    // completes before the prepare effect below runs (effects launch in order).
     LaunchedEffect(item.uri, retryTick) {
         if (retryTick > 0) {
             failed = false
-            // Let the decoder that just rejected this file be released before
-            // asking for another one.
-            delay(RETRY_DELAY_MS)
             player.stop()
             player.clearMediaItems()
         }
@@ -215,8 +219,23 @@ private fun VideoReel(
                 .build(),
         )
         player.repeatMode = Player.REPEAT_MODE_ONE
+    }
+
+    // Effect 2: only the active page prepares. Neighbours stay idle until they
+    // become active, so a decoded media item is never prepared just to sit paused.
+    LaunchedEffect(active, item.uri, retryTick) {
+        if (!active) return@LaunchedEffect
+        if (player.playbackState != Player.STATE_IDLE) return@LaunchedEffect
+        if (retryTick > 0) {
+            // Let the decoder that just rejected this file be released before
+            // asking for another one.
+            delay(RETRY_DELAY_MS)
+            if (player.playbackState != Player.STATE_IDLE) return@LaunchedEffect
+        }
         player.prepare()
-        PlaybackMemory.position(item.uri)?.let { player.seekTo(it) }
+        if (retryTick == 0) {
+            PlaybackMemory.position(item.uri)?.let { player.seekTo(it) }
+        }
     }
 
     DisposableEffect(player) {
@@ -268,13 +287,17 @@ private fun VideoReel(
     }
 
     LaunchedEffect(active, scrubbing) {
-        while (active && !scrubbing) {
+        if (!active || scrubbing) return@LaunchedEffect
+        while (true) {
             val duration = player.duration
-            progress = if (duration > 0L) {
+            val next = if (duration > 0L) {
                 (player.currentPosition.toFloat() / duration.toFloat()).coerceIn(0f, 1f)
             } else {
                 0f
             }
+            // Ignore sub-pixel changes so a slowly played reel does not
+            // recompose the scrubber every 200ms for nothing.
+            if (abs(next - progress) >= 0.005f) progress = next
             delay(200)
         }
     }
@@ -335,17 +358,7 @@ private fun VideoReel(
                 },
         ) {
             AndroidView(
-                factory = { context ->
-                    PlayerView(context).apply {
-                        layoutParams = ViewGroup.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                        )
-                        useController = false
-                        setBackgroundColor(android.graphics.Color.BLACK)
-                        setPlayer(player)
-                    }
-                },
+                factory = { playerView },
                 update = { view ->
                     if (view.player !== player) view.setPlayer(player)
                 },

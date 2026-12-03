@@ -1,97 +1,166 @@
-# Hori
+<div align="center">
 
-An Instagram-Reels-style player, except the reels come from folders on your own
-device instead of a server.
+<h1>Hori</h1>
 
-No account, no upload, no network access at all — the app does not even declare
-the `INTERNET` permission.
+<p><strong>An Instagram-Reels-style player for the videos and photos already on your phone.</strong></p>
 
-## What it does
+<p>No account · no upload · no network access</p>
 
-- **First run** asks you to pick one or more folders (Storage Access Framework).
-  You can add or remove folders later in Settings.
-- **Reels** are the playable files inside those folders: videos *and* photos,
-  five folder levels deep.
-- Reels play in a **random order** — freshly shuffled each launch or rescan, but
-  stable while you are watching so nothing jumps under your thumb.
-- **Swipe up/down** to move between reels. Neighbouring pages are pre-decoded, so
-  swipes land on a rendered frame.
-- **Tap** to pause/resume, **long-press** for 2× speed, **drag** the bottom line
-  to seek.
-- **Mute is global and sticky.** Toggle it once and it survives every swipe and
-  every restart. First run starts muted.
+<img alt="Android 7.0+" src="https://img.shields.io/badge/Android-7.0%2B-3DDC84?style=flat-square&logo=android&logoColor=white">
+<img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-2.0-7F52FF?style=flat-square&logo=kotlin&logoColor=white">
+<img alt="Jetpack Compose" src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?style=flat-square&logo=jetpackcompose&logoColor=white">
+<img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-yellow?style=flat-square">
+<img alt="No INTERNET permission" src="https://img.shields.io/badge/permissions-none-critical?style=flat-square">
 
-## Requirements
+<br><br>
 
-- Android Studio Ladybug (or newer)
-- JDK 17
-- Android SDK 35, min SDK 24
+<a href="https://github.com/Aliz-SSG-thesecond/hori/releases/latest/download/Hori.apk">
+  <img alt="Download the latest APK" src="https://img.shields.io/badge/%E2%AC%87%20Download-APK-3DDC84?style=for-the-badge&logo=android&logoColor=white">
+</a>
+&nbsp;
+<a href="https://github.com/Aliz-SSG-thesecond/hori/releases">
+  <img alt="All releases" src="https://img.shields.io/badge/All%20releases-GitHub-181717?style=for-the-badge&logo=github&logoColor=white">
+</a>
 
-## Build
+</div>
+
+---
+
+Hori turns folders on your phone into a full-screen, swipeable reel feed. It has
+no account, no upload, no analytics, and no network access — it does not even
+declare the `INTERNET` permission.
+
+## Download
+
+1. Download the latest **APK** from the [Releases page](https://github.com/Aliz-SSG-thesecond/hori/releases/latest)
+   — or tap the button above for a direct link to `Hori.apk`.
+2. Open the file on your phone and allow installing from this source when prompted.
+3. Android may show a Play Protect "unsafe app" warning for any app installed
+   outside the Play Store. This is expected for sideloaded APKs; tap **Install
+   anyway**. Verify the download against `SHA256SUMS.txt` on the release page.
+
+**Requirements:** Android 7.0 (API 24) or newer.
+
+**One APK for every device.** Hori has no native libraries (ExoPlayer, Compose,
+and Coil are pure JVM/Kotlin; Room uses the platform SQLite), so per-architecture
+APKs would be byte-for-byte identical. The release is a single universal APK.
+
+## Features
+
+- **Your folders, your feed.** Pick folders with the Storage Access Framework;
+  Hori reads up to five levels deep. Add or remove folders any time in Settings.
+- **Videos and photos together.** Everything playable becomes a reel.
+- **Reel gestures.** Swipe up/down, tap to pause, long-press for 2×, drag the
+  scrubber to seek, and pinch-to-zoom photos.
+- **Sticky, global mute.** Toggle once; it survives every swipe and restart.
+- **Saved groups and likes.** Bookmark any reel into a group, then browse them
+  from the grid.
+- **Filter and sort.** All / videos / photos, ordered random, newest, oldest, or
+  by name.
+- **Stable shuffle.** A per-scan seed means the order never jumps under your
+  thumb while you watch.
+- **Share a copy, or delete.** Both live in the per-reel menu.
+- **English and Persian**, with an in-app language picker independent of the
+  system locale.
+
+## Screenshots
+
+<!-- Drop phone screenshots into docs/screenshots/ and swap this note for a
+     gallery, for example:
+
+     <p align="center">
+       <img src="docs/screenshots/01-feed.png" width="240" alt="Reel feed">
+       <img src="docs/screenshots/02-settings.png" width="240" alt="Settings">
+       <img src="docs/screenshots/03-groups.png" width="240" alt="Saved groups">
+     </p>
+-->
+
+Screenshots are on the way. Add images to
+[`docs/screenshots/`](docs/screenshots/) and link them here.
+
+## Privacy by design
+
+- The manifest declares **no `INTERNET` permission**, so nothing can be uploaded.
+- Folder access is granted per-tree through SAF and is revocable at any time.
+- No account, no analytics, no crash-reporting SDK.
+- Saved groups, likes, and watched state live only in a local Room database.
+
+## Build from source
+
+Requirements: **JDK 17** and **Android SDK 35**. The Gradle wrapper is committed.
 
 ```bash
-# The wrapper binaries are not committed, so generate them once:
-gradle wrapper --gradle-version 8.9
-
 ./gradlew :app:assembleDebug
-./gradlew :app:installDebug
+./gradlew :app:installDebug        # with a device connected
 ```
 
-Or just open the project in Android Studio and press Run — it will offer to
-generate the missing wrapper.
+The debug APK lands in `app/build/outputs/apk/debug/`.
 
-## Structure
+## Release process
+
+Releases are built and signed in CI. New to GitHub Actions? The
+[release walkthrough](docs/RELEASING.md) explains every step, including how the
+signing keystore and secrets work.
+
+Publishing is a two-step flow:
+
+1. Bump `versionCode` / `versionName` in `app/build.gradle.kts`
+   (`BuildConfig.VERSION_NAME` feeds the About screen) and update `CHANGELOG.md`.
+2. Commit, then tag and push:
+
+   ```bash
+   git tag -a v1.2 -m "Hori 1.2"
+   git push origin v1.2
+   ```
+
+The **Release** workflow (`.github/workflows/release.yml`) builds a minified,
+R8-full-mode APK, signs it, and attaches `Hori.apk`, `Hori-<tag>.apk`, and
+`SHA256SUMS.txt` to the GitHub release.
+
+### Signing secrets
+
+Add these repository secrets (Settings → Secrets and variables → Actions):
+
+| Secret | Value |
+| --- | --- |
+| `RELEASE_KEYSTORE_BASE64` | `base64 -w0 hori-release.jks` |
+| `RELEASE_KEYSTORE_PASSWORD` | keystore password |
+| `RELEASE_KEY_ALIAS` | key alias (`hori`) |
+| `RELEASE_KEY_PASSWORD` | key password |
+
+Generate a keystore once (keep it safe — losing it means you cannot update an
+already-installed app):
+
+```bash
+keytool -genkeypair -v -keystore hori-release.jks -alias hori \
+  -keyalg RSA -keysize 2048 -validity 10000
+```
+
+For local signed builds, copy `keystore.properties.example` to
+`keystore.properties` and fill it in, then run `./gradlew :app:assembleRelease`.
+
+## Project layout
 
 ```
 app/src/main/java/com/hori/app/
-  HoriApp.kt              Application; registers Coil's video-frame decoder
+  HoriApp.kt              Application; Coil image loader + video decoder
   MainActivity.kt         Single activity, edge-to-edge
-  data/
-    ReelMedia.kt          ReelMedia + SourceFolder models
-    Saf.kt                Tree display name, persist/release read grants
-    PreferencesStore.kt   DataStore: folders, mute, onboarding flag
-    MediaScanner.kt       Recursive SAF walk (depth 5), incremental emission
-  playback/
-    PlayerPool.kt         Lease-based ExoPlayer pool
-  ui/
-    HoriRoot.kt           Routing: loading -> onboarding / reels / settings
-    ReelsViewModel.kt     Derived media flow, folder actions, shuffle seed
-    components/
-      ReelPage.kt         Video + photo pages, gestures, scrubber, chrome
-      FolderRow.kt        Folder list row
-      FolderPicker.kt     SAF folder picker with persisted grant
-    screens/
-      OnboardingScreen.kt
-      ReelsScreen.kt      VerticalPager, empty states, settings entry
-      SettingsScreen.kt
-    theme/Theme.kt
+  data/                   Models, SAF helpers, scanner, Room, preferences
+  playback/               ExoPlayer + PlayerView pools
+  ui/                     Root routing, ViewModel, theme, icons
+  ui/components/          Reel feed/page/grid, save sheet, images
+  ui/screens/             Onboarding, reels, settings, groups
 ```
 
-## Design notes
+See [`ROADMAP.md`](ROADMAP.md) for planned work and
+[`CHANGELOG.md`](CHANGELOG.md) for release notes.
 
-**Why SAF instead of MediaStore.** The requirement was "the user chooses the
-locations". MediaStore can only be scoped to everything-or-nothing without
-`MANAGE_EXTERNAL_STORAGE`, which Google restricts heavily. A granted tree uri is
-precise, needs no manifest permission, and is Play-approval friendly.
+## Contributing
 
-**Why a player pool.** One shared ExoPlayer blanks the surface on every media
-swap. A pool gives each composed page its own player, so neighbours are already
-prepared. Leasing (not `index % N`) prevents two pages from sharing a player
-while a fling settles.
+Issues and pull requests are welcome. Please read
+[`CONTRIBUTING.md`](CONTRIBUTING.md) first — the one hard rule is that Hori stays
+offline.
 
-**Why the shuffle is seed-based.** A plain `shuffled()` per emission would
-reorder the list mid-scan and swap the reel under the user's thumb. Deriving the
-order from a per-scan seed keeps it stable for the whole pass, and changing the
-seed gives a new order on the next launch or rescan.
+## License
 
-**Playback ownership.** Exactly one page is active: `foreground && !scrolling &&
-index == currentPage`. Every page drives its player from that single flag, so
-backgrounding the app pauses everything without extra lifecycle plumbing.
-
-## Before shipping to Play
-
-- Generate a real adaptive icon (`res/drawable/ic_launcher.xml` is a placeholder).
-- Add a `signingConfig` for release builds.
-- Remove `-dontobfuscate` from `app/proguard-rules.pro`.
-- Host a privacy policy URL for the listing. The app collects nothing and has no
-  network permission, which makes the policy trivial to write.
+[MIT](LICENSE)
