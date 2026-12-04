@@ -1,5 +1,8 @@
 package com.hori.app.ui.screens
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.net.Uri
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,6 +16,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -22,6 +27,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,9 +40,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.hori.app.BuildConfig
+import com.hori.app.R
+import com.hori.app.data.AppLanguage
+import com.hori.app.data.LocaleSettings
 import com.hori.app.data.ReelMedia
 import com.hori.app.data.SourceFolder
 import com.hori.app.data.documentPrefix
@@ -55,6 +70,7 @@ fun SettingsScreen(
     onToggleMuted: (Boolean) -> Unit,
     onRescan: () -> Unit,
     onCountSaved: suspend (SourceFolder) -> Int,
+    lostFolders: Set<String> = emptySet(),
     onBack: () -> Unit,
 ) {
     val pickFolder = rememberFolderPicker(onAddFolder)
@@ -62,6 +78,10 @@ fun SettingsScreen(
 
     var removeTarget by remember { mutableStateOf<SourceFolder?>(null) }
     var savedInTarget by remember { mutableStateOf<Int?>(null) }
+    var licensesOpen by remember { mutableStateOf(false) }
+
+    val context = LocalContext.current
+    val currentLanguage = remember { LocaleSettings.selected(context) }
 
     Column(
         modifier = Modifier
@@ -78,12 +98,12 @@ fun SettingsScreen(
             IconButton(onClick = onBack) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                    contentDescription = "Back",
+                    contentDescription = stringResource(R.string.action_back),
                     tint = MaterialTheme.colorScheme.onBackground,
                 )
             }
             Text(
-                text = "Settings",
+                text = stringResource(R.string.settings_title),
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onBackground,
             )
@@ -95,11 +115,11 @@ fun SettingsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp),
         ) {
-            SectionLabel("Folders")
+            SectionLabel(stringResource(R.string.section_folders))
 
             if (folders.isEmpty()) {
                 Text(
-                    text = "No folders yet.",
+                    text = stringResource(R.string.folders_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -111,6 +131,8 @@ fun SettingsScreen(
                     folder = folder,
                     media = media,
                     countSaved = onCountSaved,
+                    lost = folder.uri in lostFolders,
+                    onReconnect = pickFolder,
                     onRemove = {
                         removeTarget = folder
                         savedInTarget = null
@@ -133,42 +155,49 @@ fun SettingsScreen(
                     modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(8.dp))
-                Text("Add folder")
+                Text(stringResource(R.string.add_folder))
             }
 
             Spacer(Modifier.height(8.dp))
             Text(
                 text = if (scanning) {
-                    "Scanning folders…"
+                    stringResource(R.string.settings_scanning)
                 } else {
-                    "${media.size} items found, played in a random order"
+                    stringResource(R.string.settings_items_found, media.size)
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             Spacer(Modifier.height(28.dp))
-            SectionLabel("Playback")
+            SectionLabel(stringResource(R.string.section_playback))
 
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .toggleable(
+                        value = muted,
+                        role = Role.Switch,
+                        onValueChange = onToggleMuted,
+                    )
+                    .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = "Start muted",
+                        text = stringResource(R.string.start_muted),
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onBackground,
                     )
                     Text(
-                        text = "Kept across every swipe",
+                        text = stringResource(R.string.start_muted_subtitle),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Switch(
                     checked = muted,
-                    onCheckedChange = onToggleMuted,
+                    onCheckedChange = null,
                 )
             }
 
@@ -177,33 +206,56 @@ fun SettingsScreen(
                 onClick = onRescan,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Refresh and reshuffle")
+                Text(stringResource(R.string.refresh_reshuffle))
             }
 
             Spacer(Modifier.height(28.dp))
-            SectionLabel("About")
+            SectionLabel(stringResource(R.string.section_language))
+
+            AppLanguage.values().forEach { language ->
+                LanguageRow(
+                    label = when (language) {
+                        AppLanguage.SYSTEM -> stringResource(R.string.language_system)
+                        AppLanguage.ENGLISH -> stringResource(R.string.language_english)
+                        AppLanguage.PERSIAN -> stringResource(R.string.language_persian)
+                    },
+                    selected = language == currentLanguage,
+                    onClick = {
+                        if (language != currentLanguage) {
+                            LocaleSettings.setSelected(context, language)
+                            context.findActivity()?.recreate()
+                        }
+                    },
+                )
+            }
+
+            Spacer(Modifier.height(28.dp))
+            SectionLabel(stringResource(R.string.section_about))
 
             Text(
-                text = "Hori plays videos and photos straight out of the folders you " +
-                    "grant. It has no internet permission, no account and no analytics - " +
-                    "nothing you watch here is ever uploaded.",
+                text = stringResource(R.string.about_body),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             Spacer(Modifier.height(12.dp))
             Text(
-                text = "Removing a folder drops Android's read grant for it immediately.",
+                text = stringResource(R.string.about_remove_note),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             Spacer(Modifier.height(16.dp))
             Text(
-                text = "Hori 1.1",
+                text = stringResource(R.string.about_version, BuildConfig.VERSION_NAME),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+
+            Spacer(Modifier.height(4.dp))
+            TextButton(onClick = { licensesOpen = true }) {
+                Text(stringResource(R.string.licenses))
+            }
 
             Spacer(Modifier.height(40.dp))
         }
@@ -213,23 +265,22 @@ fun SettingsScreen(
         val saved = savedInTarget
         AlertDialog(
             onDismissRequest = { removeTarget = null },
-            title = { Text("Remove \"${folder.name}\"?") },
+            title = { Text(stringResource(R.string.remove_folder_title, folder.name)) },
             text = {
                 when {
                     saved == null -> Text(
-                        "Checking what is saved from this folder…",
+                        stringResource(R.string.remove_folder_checking),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    saved == 0 -> Text(
-                        "Hori will stop reading this folder and release Android's " +
-                            "access grant. The files themselves stay on your device.",
-                    )
-                    else -> Text(
-                        "Hori will forget " +
-                            (if (saved == 1) "1 saved reel" else "$saved saved reels") +
-                            " from this folder and release Android's access grant. " +
-                            "The files themselves stay on your device.",
-                    )
+                    saved == 0 -> Text(stringResource(R.string.remove_folder_body))
+                    else -> {
+                        val reels = if (saved == 1) {
+                            stringResource(R.string.saved_reels_one)
+                        } else {
+                            stringResource(R.string.saved_reels_many, saved)
+                        }
+                        Text(stringResource(R.string.remove_folder_body_saved, reels))
+                    }
                 }
             },
             confirmButton = {
@@ -239,10 +290,34 @@ fun SettingsScreen(
                         onRemoveFolder(folder)
                         removeTarget = null
                     },
-                ) { Text("Remove") }
+                ) { Text(stringResource(R.string.action_remove)) }
             },
             dismissButton = {
-                TextButton(onClick = { removeTarget = null }) { Text("Cancel") }
+                TextButton(onClick = { removeTarget = null }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
+            },
+        )
+    }
+
+    if (licensesOpen) {
+        AlertDialog(
+            onDismissRequest = { licensesOpen = false },
+            title = { Text(stringResource(R.string.licenses_title)) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    Text(stringResource(R.string.licenses_body))
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = stringResource(R.string.licenses_list),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { licensesOpen = false }) {
+                    Text(stringResource(R.string.action_done))
+                }
             },
         )
     }
@@ -253,6 +328,8 @@ private fun FolderEntry(
     folder: SourceFolder,
     media: List<ReelMedia>,
     countSaved: suspend (SourceFolder) -> Int,
+    lost: Boolean,
+    onReconnect: () -> Unit,
     onRemove: () -> Unit,
 ) {
     val prefix = remember(folder.uri) { folder.uri.documentPrefix() }
@@ -265,14 +342,23 @@ private fun FolderEntry(
         }
     }
 
-    val base = if (itemCount == 1) "1 item" else "$itemCount items"
+    val base = if (itemCount == 1) {
+        stringResource(R.string.folder_items_one)
+    } else {
+        stringResource(R.string.folder_items_many, itemCount)
+    }
     val saved = savedCount
-    val subtitle = if (saved != null && saved > 0) "$base · $saved saved" else base
+    val subtitle = when {
+        lost -> stringResource(R.string.folder_access_lost)
+        saved != null && saved > 0 -> stringResource(R.string.folder_saved_suffix, base, saved)
+        else -> base
+    }
 
     FolderRow(
         name = folder.name,
         subtitle = subtitle,
         onRemove = onRemove,
+        onClick = if (lost) onReconnect else null,
     )
 }
 
@@ -284,6 +370,44 @@ private fun SectionLabel(text: String) {
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 1.sp,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(bottom = 10.dp),
+        modifier = Modifier
+            .padding(bottom = 10.dp)
+            .semantics { heading() },
     )
+}
+
+@Composable
+private fun LanguageRow(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                onClick = onClick,
+            )
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+    }
+}
+
+private fun Context.findActivity(): Activity? {
+    var ctx: Context = this
+    while (ctx is ContextWrapper) {
+        if (ctx is Activity) return ctx
+        ctx = ctx.baseContext
+    }
+    return null
 }

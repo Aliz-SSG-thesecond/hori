@@ -1,0 +1,52 @@
+name: Bug report
+description: Something isn't working as expected.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug. Please fill in as much as you
+        can — the device and version fields matter most.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What did you see, and what did you expect instead?
+      placeholder: When I swipe to a long video, the poster stays stuck and...
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open Hori
+        2. Grant access to a folder containing ...
+        3. Swipe ...
+    validations:
+      required: true
+  - type: dropdown
+    id: version
+    attributes:
+      label: Hori version
+      options:
+        - "1.2 (latest)"
+        - "1.1"
+        - "1.0"
+        - Built from source
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device & Android version
+      placeholder: Pixel 8, Android 15
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / screenshots
+      description: Paste logcat output or attach screenshots. Remove personal file paths first.
+    validations:
+      required: false

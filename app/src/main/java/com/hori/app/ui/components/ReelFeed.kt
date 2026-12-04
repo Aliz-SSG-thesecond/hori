@@ -21,8 +21,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -31,8 +35,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -41,7 +45,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,30 +58,41 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.imageLoader
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import com.hori.app.data.MediaFilter
+import com.hori.app.data.MediaSort
+import com.hori.app.R
 import com.hori.app.data.ReelMedia
 import com.hori.app.data.shareReel
 import com.hori.app.playback.PlayerPool
+import com.hori.app.playback.PlayerViewPool
 import com.hori.app.ui.icons.HoriIcons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.CircularProgressIndicator
 
-/** Posters warmed up front, matching the composed page window. */
-private const val PRELOAD_POSTERS = 3
+/** How long a reel must stay on screen before it counts as watched. */
+private const val WATCH_MARK_MS = 1_500L
 
 /**
- * Rail geometry. Slightly smaller than before, with a wider gap so a thumb can
- * find each control without neighbouring buttons bleeding together.
+ * Rail geometry. Buttons keep the 48dp minimum touch target; the gap is trimmed
+ * so a thumb can still find each control without bleeding into the next.
  */
-private val RAIL_BUTTON_SIZE = 42.dp
+private val RAIL_BUTTON_SIZE = 48.dp
 private val RAIL_ICON_SIZE = 20.dp
-private val RAIL_GAP = 14.dp
+private val RAIL_GAP = 8.dp
 private val RAIL_EDGE_PADDING = 12.dp
 private val RAIL_BOTTOM_PADDING = 96.dp
 
@@ -100,20 +118,35 @@ fun ReelFeed(
     muted: Boolean,
     isRefreshing: Boolean,
     refreshGeneration: Long = 0L,
+    reshuffleTick: Long = 0L,
     onRefresh: () -> Unit,
     onToggleMute: () -> Unit,
     save: SaveActions,
     onOpenLibrary: () -> Unit,
     onOpenSettings: () -> Unit,
     onDelete: (ReelMedia) -> Unit,
+    initialUri: String? = null,
+    onCurrentChanged: (String) -> Unit = {},
+    filter: MediaFilter = MediaFilter.ALL,
+    sort: MediaSort = MediaSort.RANDOM,
+    onFilterChange: (MediaFilter) -> Unit = {},
+    onSortChange: (MediaSort) -> Unit = {},
+    lostFolderCount: Int = 0,
+    watchedUris: Set<String> = emptySet(),
+    onWatched: (ReelMedia) -> Unit = {},
     modifier: Modifier = Modifier,
     header: @Composable () -> Unit = {},
 ) {
     val context = LocalContext.current
     val view = LocalView.current
+    val scope = rememberCoroutineScope()
     val pool = remember { PlayerPool(context) }
-    DisposableEffect(pool) {
-        onDispose { pool.releaseAll() }
+    val viewPool = remember { PlayerViewPool(context) }
+    DisposableEffect(pool, viewPool) {
+        onDispose {
+            pool.releaseAll()
+            viewPool.releaseAll()
+        }
     }
 
     var foreground by remember { mutableStateOf(true) }
@@ -137,28 +170,128 @@ fun ReelFeed(
         onDispose { view.keepScreenOn = false }
     }
 
-    // A refresh reorders the whole list. Rebuilding the state guarantees the
-    // pager comes back at the top instead of holding an index that now points
-    // at a different reel (which let the user scroll "up" from the first one).
-    val pagerState = key(refreshGeneration) { rememberPagerState { media.size } }
+    // Rebuild the state only when the feed must start over (the initial order
+    // landing, or a filter/sort change); a plain refresh reshuffles in place
+    // and keeps the current page. Start on the remembered reel directly, so
+    // returning from Settings / Saved groups shows the same reel on the first
+    // frame instead of flashing the top of the list and then scrolling.
+    val pagerState = key(refreshGeneration) {
+        // Resolve the remembered reel once per pager generation, not on every
+        // scroll frame, so this stays cheap even with thousands of reels.
+        val startPage = remember(initialUri) {
+            initialUri?.let { uri -> media.indexOfFirst { it.uri == uri } }
+                ?.takeIf { it >= 0 }
+                ?: 0
+        }
+        rememberPagerState(initialPage = startPage) { media.size }
+    }
     val scrolling = pagerState.isScrollInProgress
     val currentPage = pagerState.currentPage
+    var restored by remember { mutableStateOf(false) }
+    // Declared before the watch-tracking effect reads it.
+    var gridOpen by remember { mutableStateOf(false) }
+    val latestPagerState by rememberUpdatedState(pagerState)
+    val latestMedia by rememberUpdatedState(media)
+    val latestOnCurrent by rememberUpdatedState(onCurrentChanged)
 
-    // Warm the first posters before the pager asks for them, so the very first
-    // frame is a decoded bitmap instead of a MediaMetadataRetriever stall.
-    val screenSize = rememberScreenSizePx()
-    LaunchedEffect(media.firstOrNull()?.uri) {
-        val loader = context.imageLoader
-        media.take(PRELOAD_POSTERS).forEach { item ->
-            loader.enqueue(
-                reelImageRequest(context, item, screenSize.width, screenSize.height),
-            )
+    // Restore the reel the user was watching when they last left this feed.
+    LaunchedEffect(media, initialUri) {
+        if (restored || media.isEmpty()) return@LaunchedEffect
+        val idx = initialUri?.let { u -> media.indexOfFirst { it.uri == u } } ?: -1
+        if (idx >= 0) {
+            pagerState.scrollToPage(idx)
+            restored = true
         }
+    }
+
+    // Persist the visible reel every time the pager settles. This is the write
+    // path that makes leaving to Settings / Saved groups / Library and coming
+    // back land on the same reel. It runs continuously (not only at teardown)
+    // so a stale page can never be what ends up remembered.
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }.collect { page ->
+            latestMedia.getOrNull(page)?.let { latestOnCurrent(it.uri) }
+        }
+    }
+
+    // Belt-and-braces: capture the live page one last time if the feed is torn
+    // down before the settled-page flow reports.
+    DisposableEffect(Unit) {
+        onDispose {
+            latestMedia.getOrNull(latestPagerState.currentPage)
+                ?.let { latestOnCurrent(it.uri) }
+        }
+    }
+
+    // Keep the same reel in view while a scan grows the list underneath. The
+    // pager keys by uri, but its index would still point at a different reel
+    // once earlier items are inserted, so follow the pinned uri explicitly.
+    val pinnedUri = remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(pagerState) {
+        snapshotFlow { pagerState.settledPage }.collect { page ->
+            // Read the latest list: this effect outlives many media updates, so
+            // capturing `media` here would pin a reel from a stale page.
+            latestMedia.getOrNull(page)?.let { pinnedUri.value = it.uri }
+        }
+    }
+    // A refresh reshuffles the feed in place. Dropping the anchor makes the
+    // effect below adopt whatever now sits on the current page instead of
+    // chasing the old reel to its new index, so the viewport never moves.
+    LaunchedEffect(reshuffleTick) {
+        if (reshuffleTick > 0L) pinnedUri.value = null
+    }
+    LaunchedEffect(media) {
+        if (pagerState.isScrollInProgress) return@LaunchedEffect
+        val uri = pinnedUri.value
+        if (uri == null) {
+            // Fresh pager, or a reshuffle that just settled: adopt whatever is
+            // on screen now that the list is current, and remember it.
+            media.getOrNull(pagerState.currentPage)?.let {
+                pinnedUri.value = it.uri
+                latestOnCurrent(it.uri)
+            }
+            return@LaunchedEffect
+        }
+        val newIndex = media.indexOfFirst { it.uri == uri }
+        if (newIndex >= 0) {
+            if (newIndex != pagerState.currentPage) pagerState.scrollToPage(newIndex)
+        } else {
+            // The pinned reel left the list (deleted, or filtered out). The
+            // pager keeps its index, which now shows the next reel; re-pin to
+            // that one so a later list change cannot yank the user elsewhere.
+            media.getOrNull(pagerState.currentPage)?.let { pinnedUri.value = it.uri }
+        }
+    }
+
+    // Mark a reel as watched only once it has actually been on screen for a
+    // beat. Keying on `settledPage` means a fast fling never marks the reels it
+    // flies past, and the delay is cancelled the moment the page moves on.
+    val latestOnWatched by rememberUpdatedState(onWatched)
+    LaunchedEffect(pagerState, pagerState.settledPage, gridOpen, media.size) {
+        if (gridOpen) return@LaunchedEffect
+        val page = pagerState.settledPage
+        val item = media.getOrNull(page) ?: return@LaunchedEffect
+        delay(WATCH_MARK_MS)
+        if (pagerState.settledPage == page) latestOnWatched(item)
+    }
+
+    // Warm only the poster of the page about to be shown, so its first frame is
+    // a decoded bitmap instead of a MediaMetadataRetriever stall, without
+    // decoding neighbours that may never be reached.
+    val screenSize = rememberScreenSizePx()
+    val posterUri = media.getOrNull(pagerState.currentPage)?.uri
+    LaunchedEffect(posterUri) {
+        val item = media.getOrNull(pagerState.currentPage) ?: return@LaunchedEffect
+        context.imageLoader.enqueue(
+            reelImageRequest(context, item, screenSize.width, screenSize.height),
+        )
     }
 
     var saveTarget by remember { mutableStateOf<ReelMedia?>(null) }
     var menuOpen by remember { mutableStateOf(false) }
+    var filterOpen by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<ReelMedia?>(null) }
+    var infoTarget by remember { mutableStateOf<ReelMedia?>(null) }
     val currentItem = media.getOrNull(currentPage)
     val currentSaved = currentItem != null && currentItem.uri in save.savedUris
     val currentLiked = currentItem != null && currentItem.uri in save.likedUris
@@ -168,34 +301,71 @@ fun ReelFeed(
             .fillMaxSize()
             .background(Color.Black),
     ) {
-        PullToRefreshBox(
-            isRefreshing = isRefreshing,
-            onRefresh = onRefresh,
+        VerticalPager(
+            state = pagerState,
+            // Keying by uri keeps the same reel composed when the list grows
+            // underneath a running scan.
+            key = { index -> media[index].uri },
+            beyondViewportPageCount = 1,
             modifier = Modifier.fillMaxSize(),
-        ) {
-            VerticalPager(
-                state = pagerState,
-                // Keying by uri keeps the same reel composed when the list grows
-                // underneath a running scan.
-                key = { index -> media[index].uri },
-                beyondViewportPageCount = 1,
-                modifier = Modifier.fillMaxSize(),
-            ) { index ->
-                val item = media[index]
-                ReelPage(
-                    item = item,
-                    index = index,
-                    count = media.size,
-                    active = foreground && !scrolling && index == currentPage,
-                    muted = muted,
-                    liked = item.uri in save.likedUris,
-                    pool = pool,
-                    onToggleLike = { save.toggleLike(item) },
+        ) { index ->
+            val item = media[index]
+            ReelPage(
+                item = item,
+                index = index,
+                count = media.size,
+                active = foreground && !scrolling && !gridOpen && index == currentPage,
+                muted = muted,
+                liked = item.uri in save.likedUris,
+                pool = pool,
+                viewPool = viewPool,
+                onToggleLike = { save.toggleLike(item) },
+                onSkip = {
+                    if (media.size > 1) {
+                        scope.launch {
+                            pagerState.animateScrollToPage((index + 1) % media.size)
+                        }
+                    }
+                },
+            )
+        }
+
+
+        header()
+
+        // A folder grant can be revoked by the user or the OS (cleared data,
+        // removed SD card). Say so up front instead of showing a mysteriously
+        // shorter feed.
+        if (lostFolderCount > 0) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 8.dp, start = 16.dp, end = 16.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF3A2C12))
+                    .clickable(onClick = onOpenSettings)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Warning,
+                    contentDescription = null,
+                    tint = Color(0xFFFFC66D),
+                    modifier = Modifier.size(18.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = if (lostFolderCount == 1) {
+                        stringResource(R.string.lost_folders_one)
+                    } else {
+                        stringResource(R.string.lost_folders_many, lostFolderCount)
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White,
                 )
             }
         }
-
-        header()
 
         // The rail and the mute toggle are laid out against the *physical*
         // screen edges. Forcing LTR in this overlay keeps actions on the right
@@ -216,22 +386,66 @@ fun ReelFeed(
                         .padding(end = RAIL_EDGE_PADDING, bottom = RAIL_BOTTOM_PADDING),
                 )
 
-                RailButton(
-                    onClick = onToggleMute,
+                Column(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
                         .navigationBarsPadding()
                         .padding(start = RAIL_EDGE_PADDING, bottom = RAIL_BOTTOM_PADDING),
+                    verticalArrangement = Arrangement.spacedBy(RAIL_GAP),
+                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Icon(
-                        imageVector = if (muted) HoriIcons.VolumeOff else HoriIcons.VolumeUp,
-                        contentDescription = if (muted) "Unmute" else "Mute",
-                        tint = Color.White,
-                        modifier = Modifier.size(RAIL_ICON_SIZE),
-                    )
+                    RailButton(
+                        onClick = onRefresh,
+                        enabled = !isRefreshing,
+                    ) {
+                        if (isRefreshing) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = Color.White,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Filled.Refresh,
+                                contentDescription = stringResource(R.string.refresh),
+                                tint = Color.White,
+                                modifier = Modifier.size(RAIL_ICON_SIZE),
+                            )
+                        }
+                    }
+
+                    RailButton(onClick = onToggleMute) {
+                        Icon(
+                            imageVector = if (muted) HoriIcons.VolumeOff else HoriIcons.VolumeUp,
+                            contentDescription = if (muted) {
+                                stringResource(R.string.unmute)
+                            } else {
+                                stringResource(R.string.mute)
+                            },
+                            tint = Color.White,
+                            modifier = Modifier.size(RAIL_ICON_SIZE),
+                        )
+                    }
                 }
+
+
             }
         }
+
+        if (gridOpen) {
+            ReelGrid(
+                media = media,
+                currentIndex = currentPage,
+                watchedUris = watchedUris,
+                onJump = { target ->
+                    gridOpen = false
+                    scope.launch { pagerState.scrollToPage(target) }
+                },
+                onDismiss = { gridOpen = false },
+            )
+        }
+
+
     }
 
     if (menuOpen) {
@@ -242,7 +456,7 @@ fun ReelFeed(
         ) {
             MenuRow(
                 icon = HoriIcons.Collections,
-                label = "Saved groups",
+                label = stringResource(R.string.menu_saved_groups),
                 onClick = {
                     menuOpen = false
                     onOpenLibrary()
@@ -250,16 +464,40 @@ fun ReelFeed(
             )
             MenuRow(
                 icon = Icons.Outlined.Settings,
-                label = "Settings",
+                label = stringResource(R.string.menu_settings),
                 onClick = {
                     menuOpen = false
                     onOpenSettings()
                 },
             )
+            MenuRow(
+                icon = HoriIcons.Filter,
+                label = stringResource(R.string.menu_filter_sort),
+                onClick = {
+                    menuOpen = false
+                    filterOpen = true
+                },
+            )
+            MenuRow(
+                icon = HoriIcons.Grid,
+                label = stringResource(R.string.menu_browse_grid),
+                onClick = {
+                    menuOpen = false
+                    gridOpen = true
+                },
+            )
             if (currentItem != null) {
                 MenuRow(
+                    icon = Icons.Outlined.Info,
+                    label = stringResource(R.string.menu_info),
+                    onClick = {
+                        menuOpen = false
+                        infoTarget = currentItem
+                    },
+                )
+                MenuRow(
                     icon = Icons.Filled.Delete,
-                    label = "Delete this file",
+                    label = stringResource(R.string.menu_delete_file),
                     tint = Color(0xFFFF6B6B),
                     onClick = {
                         menuOpen = false
@@ -282,11 +520,28 @@ fun ReelFeed(
         )
     }
 
+    infoTarget?.let { target ->
+        ReelInfoDialog(
+            item = target,
+            onDismiss = { infoTarget = null },
+        )
+    }
+
     saveTarget?.let { target ->
         SaveSheet(
             item = target,
             save = save,
             onDismiss = { saveTarget = null },
+        )
+    }
+
+    if (filterOpen) {
+        FilterSortDialog(
+            filter = filter,
+            sort = sort,
+            onFilterChange = onFilterChange,
+            onSortChange = onSortChange,
+            onDismiss = { filterOpen = false },
         )
     }
 }
@@ -310,7 +565,11 @@ private fun ActionRail(
         RailButton(onClick = onToggleLike, enabled = enabled) {
             Icon(
                 imageVector = if (liked) HoriIcons.Heart else HoriIcons.HeartOutline,
-                contentDescription = if (liked) "Unlike" else "Like",
+                contentDescription = if (liked) {
+                    stringResource(R.string.action_unlike)
+                } else {
+                    stringResource(R.string.action_like)
+                },
                 tint = if (liked) Color(0xFFFF2D55) else Color.White,
                 modifier = Modifier.size(RAIL_ICON_SIZE),
             )
@@ -318,7 +577,7 @@ private fun ActionRail(
         RailButton(onClick = onShare, enabled = enabled) {
             Icon(
                 imageVector = Icons.Outlined.Share,
-                contentDescription = "Share",
+                contentDescription = stringResource(R.string.action_share),
                 tint = Color.White,
                 modifier = Modifier.size(RAIL_ICON_SIZE),
             )
@@ -326,7 +585,11 @@ private fun ActionRail(
         RailButton(onClick = onSave, enabled = enabled) {
             Icon(
                 imageVector = if (saved) HoriIcons.Bookmark else HoriIcons.BookmarkBorder,
-                contentDescription = if (saved) "Saved" else "Save",
+                contentDescription = if (saved) {
+                    stringResource(R.string.action_saved)
+                } else {
+                    stringResource(R.string.action_save)
+                },
                 tint = Color.White,
                 modifier = Modifier.size(RAIL_ICON_SIZE),
             )
@@ -334,7 +597,7 @@ private fun ActionRail(
         RailButton(onClick = onOpenMenu) {
             Icon(
                 imageVector = HoriIcons.Menu,
-                contentDescription = "More",
+                contentDescription = stringResource(R.string.action_more),
                 tint = Color.White,
                 modifier = Modifier.size(RAIL_ICON_SIZE),
             )
@@ -423,22 +686,104 @@ private fun DeleteConfirmDialog(
         containerColor = Color(0xFF1B1B22),
         titleContentColor = Color.White,
         textContentColor = Color.White.copy(alpha = 0.8f),
-        title = { Text("Delete file?") },
+        title = { Text(stringResource(R.string.delete_file_title)) },
         text = {
-            Text(
-                "\"${item.name}\" will be permanently deleted from your device. " +
-                    "This cannot be undone.",
-            )
+            Text(stringResource(R.string.delete_file_body, item.name))
         },
         confirmButton = {
             TextButton(onClick = onConfirm) {
-                Text("Delete", color = Color(0xFFFF6B6B))
+                Text(stringResource(R.string.action_delete), color = Color(0xFFFF6B6B))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("Cancel")
+                Text(stringResource(R.string.action_cancel))
             }
         },
     )
+}
+
+@Composable
+private fun FilterSortDialog(
+    filter: MediaFilter,
+    sort: MediaSort,
+    onFilterChange: (MediaFilter) -> Unit,
+    onSortChange: (MediaSort) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF1B1B22),
+        titleContentColor = Color.White,
+        textContentColor = Color.White.copy(alpha = 0.85f),
+        title = { Text(stringResource(R.string.filter_sort_title)) },
+        text = {
+            Column {
+                Text(
+                    text = stringResource(R.string.filter_show),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.7f),
+                )
+                ChoiceRow(stringResource(R.string.filter_all), filter == MediaFilter.ALL) {
+                    onFilterChange(MediaFilter.ALL)
+                }
+                ChoiceRow(stringResource(R.string.filter_videos), filter == MediaFilter.VIDEOS) {
+                    onFilterChange(MediaFilter.VIDEOS)
+                }
+                ChoiceRow(stringResource(R.string.filter_photos), filter == MediaFilter.PHOTOS) {
+                    onFilterChange(MediaFilter.PHOTOS)
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.sort_order),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.7f),
+                )
+                ChoiceRow(stringResource(R.string.sort_random), sort == MediaSort.RANDOM) {
+                    onSortChange(MediaSort.RANDOM)
+                }
+                ChoiceRow(stringResource(R.string.sort_newest), sort == MediaSort.NEWEST) {
+                    onSortChange(MediaSort.NEWEST)
+                }
+                ChoiceRow(stringResource(R.string.sort_oldest), sort == MediaSort.OLDEST) {
+                    onSortChange(MediaSort.OLDEST)
+                }
+                ChoiceRow(stringResource(R.string.sort_name), sort == MediaSort.NAME) {
+                    onSortChange(MediaSort.NAME)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.action_done))
+            }
+        },
+    )
+}
+
+@Composable
+private fun ChoiceRow(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                onClick = onClick,
+            )
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = Color.White,
+        )
+    }
 }

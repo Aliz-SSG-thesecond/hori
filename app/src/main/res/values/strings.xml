@@ -1,4 +1,156 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Hori</string>
+
+    <!-- Common actions -->
+    <string name="action_back">Back</string>
+    <string name="action_share">Share</string>
+    <string name="action_like">Like</string>
+    <string name="action_unlike">Unlike</string>
+    <string name="action_save">Save</string>
+    <string name="action_saved">Saved</string>
+    <string name="action_more">More</string>
+    <string name="action_remove">Remove</string>
+    <string name="action_cancel">Cancel</string>
+    <string name="action_delete">Delete</string>
+    <string name="action_done">Done</string>
+    <string name="action_rename">Rename</string>
+    <string name="action_play">Play</string>
+    <string name="action_pause">Pause</string>
+    <string name="action_skip">Skip</string>
+
+    <!-- Playback -->
+    <string name="reels_paused">Paused</string>
+    <string name="reels_playing">Playing</string>
+    <string name="speed_change_label">Change playback speed</string>
+    <string name="speed_description">Playback speed %1$s, tap to change</string>
+    <string name="reel_position">%1$s · %2$d/%3$d</string>
+    <string name="playback_position">Playback position</string>
+    <string name="unplayable_title">Can\'t play this file</string>
+
+    <!-- Player rail and menu -->
+    <string name="refresh">Refresh</string>
+    <string name="mute">Mute</string>
+    <string name="unmute">Unmute</string>
+    <string name="menu_saved_groups">Saved groups</string>
+    <string name="menu_settings">Settings</string>
+    <string name="menu_filter_sort">Filter &amp; sort</string>
+    <string name="menu_browse_grid">Browse grid</string>
+    <string name="menu_info">Info</string>
+    <string name="menu_delete_file">Delete this file</string>
+    <string name="delete_file_title">Delete file?</string>
+    <string name="delete_file_body">\"%1$s\" will be permanently deleted from your device. This cannot be undone.</string>
+    <string name="lost_folders_one">1 folder lost access. Tap to fix.</string>
+    <string name="lost_folders_many">%1$d folders lost access. Tap to fix.</string>
+
+    <!-- Filter & sort -->
+    <string name="filter_sort_title">Filter &amp; sort</string>
+    <string name="filter_show">Show</string>
+    <string name="filter_all">All</string>
+    <string name="filter_videos">Videos</string>
+    <string name="filter_photos">Photos</string>
+    <string name="sort_order">Order</string>
+    <string name="sort_random">Random</string>
+    <string name="sort_newest">Newest first</string>
+    <string name="sort_oldest">Oldest first</string>
+    <string name="sort_name">Name (A-Z)</string>
+
+    <!-- Grid -->
+    <string name="grid_title">All reels</string>
+    <string name="grid_close">Close grid</string>
+    <string name="grid_cell_video">%1$s, video</string>
+    <string name="grid_cell_photo">%1$s, photo</string>
+    <string name="grid_cell_watched">%1$s, watched</string>
+
+    <!-- Empty reels state -->
+    <string name="empty_scanning">Looking through your folders…</string>
+    <string name="empty_no_videos">No videos here</string>
+    <string name="empty_no_photos">No photos here</string>
+    <string name="empty_nothing">Nothing here yet</string>
+    <string name="empty_no_folders">No folders yet</string>
+    <string name="empty_no_videos_body">Your folders have photos but no videos. Switch back to All to see them.</string>
+    <string name="empty_no_photos_body">Your folders have videos but no photos. Switch back to All to see them.</string>
+    <string name="empty_folder_body">The folders you picked are empty, or the media is nested too deeply.</string>
+    <string name="empty_no_folder_body">Choose a folder with videos or photos to get started.</string>
+    <string name="show_all_media">Show all media</string>
+    <string name="manage_folders">Manage folders</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Settings</string>
+    <string name="section_folders">Folders</string>
+    <string name="folders_empty">No folders yet.</string>
+    <string name="add_folder">Add folder</string>
+    <string name="settings_scanning">Scanning folders…</string>
+    <string name="settings_items_found">%1$d items found, played in a random order</string>
+    <string name="section_playback">Playback</string>
+    <string name="start_muted">Start muted</string>
+    <string name="start_muted_subtitle">Kept across every swipe</string>
+    <string name="refresh_reshuffle">Refresh and reshuffle</string>
+    <string name="section_about">About</string>
+    <string name="about_body">Hori plays videos and photos straight out of the folders you grant. It has no internet permission, no account and no analytics - nothing you watch here is ever uploaded.</string>
+    <string name="about_remove_note">Removing a folder drops Android\'s read grant for it immediately.</string>
+    <string name="about_version">Hori %1$s</string>
+    <string name="licenses">Open-source licenses</string>
+    <string name="licenses_title">Open-source licenses</string>
+    <string name="licenses_body">Hori is built with these open-source projects:</string>
+    <string name="licenses_list">• Jetpack Compose &amp; Material 3 — Apache License 2.0\n• AndroidX Media3 / ExoPlayer — Apache License 2.0\n• Coil — Apache License 2.0\n• Room — Apache License 2.0\n• DataStore — Apache License 2.0\n\nAll are licensed under the Apache License, Version 2.0.</string>
+
+    <string name="remove_folder_checking">Checking what is saved from this folder…</string>
+    <string name="remove_folder_title">Remove \"%1$s\"?</string>
+    <string name="remove_folder_body">Hori will stop reading this folder and release Android\'s access grant. The files themselves stay on your device.</string>
+    <string name="remove_folder_body_saved">Hori will forget %1$s from this folder and release Android\'s access grant. The files themselves stay on your device.</string>
+    <string name="saved_reels_one">1 saved reel</string>
+    <string name="saved_reels_many">%1$d saved reels</string>
+    <string name="folder_access_lost">Access lost — tap to reconnect</string>
+    <string name="folder_items_one">1 item</string>
+    <string name="folder_items_many">%1$d items</string>
+    <string name="folder_saved_suffix">%1$s · %2$d saved</string>
+
+    <!-- Language -->
+    <string name="section_language">Language</string>
+    <string name="language_system">System default</string>
+    <string name="language_english">English</string>
+    <string name="language_persian">فارسی</string>
+
+    <!-- Reel info -->
+    <string name="info_title">Info</string>
+    <string name="info_name">Name</string>
+    <string name="info_type">Type</string>
+    <string name="info_folder">Folder</string>
+    <string name="info_size">Size</string>
+    <string name="info_duration">Duration</string>
+    <string name="info_resolution">Resolution</string>
+    <string name="info_modified">Modified</string>
+    <string name="info_unknown">—</string>
+    <string name="type_video">Video</string>
+    <string name="type_photo">Photo</string>
+
+    <!-- Delete events -->
+    <string name="file_deleted">File deleted</string>
+    <string name="folder_delete_not_allowed">This folder doesn\'t allow deleting files</string>
+
+    <!-- Onboarding -->
+    <string name="onboarding_tagline">Your reels, from your own folders.</string>
+    <string name="onboarding_body">Choose where your videos and photos live. You can add more folders, or remove them, any time in settings.</string>
+    <string name="add_another_folder">Add another folder</string>
+    <string name="choose_folder">Choose a folder</string>
+    <string name="start_watching">Start watching</string>
+    <string name="scanning_now">Scanning…</string>
+    <string name="onboarding_privacy">Hori has no internet permission. Everything you see is read straight from the folders you grant - nothing is uploaded, and there is no account.</string>
+    <string name="folder_empty">empty</string>
+
+    <!-- Saved groups -->
+    <string name="groups_title">Saved</string>
+    <string name="groups_empty">No groups yet. Tap the bookmark on a reel to start saving.</string>
+    <string name="rename_group">Rename group</string>
+    <string name="delete_group_title">Delete \"%1$s\"?</string>
+    <string name="delete_group_body">The group and its %1$s are removed from Hori. The original files stay on your device.</string>
+    <string name="group_items_one">1 item</string>
+    <string name="group_items_many">%1$d items</string>
+    <string name="group_empty">Nothing saved here yet.</string>
+
+    <!-- Save sheet -->
+    <string name="save_to">Save to…</string>
+    <string name="new_group">New group</string>
+    <string name="create_and_save">Create &amp; save</string>
 </resources>

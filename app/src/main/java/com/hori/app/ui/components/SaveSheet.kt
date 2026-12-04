@@ -29,8 +29,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.hori.app.R
 import com.hori.app.data.ReelMedia
 import com.hori.app.ui.icons.HoriIcons
 import kotlinx.coroutines.launch
@@ -61,7 +63,7 @@ fun SaveSheet(
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 24.dp),
         ) {
-            Text("Save to…", style = MaterialTheme.typography.titleMedium)
+            Text(stringResource(R.string.save_to), style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(8.dp))
 
             Column(
@@ -113,7 +115,7 @@ fun SaveSheet(
             OutlinedTextField(
                 value = newName,
                 onValueChange = { newName = it },
-                label = { Text("New group") },
+                label = { Text(stringResource(R.string.new_group)) },
                 singleLine = true,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -132,7 +134,7 @@ fun SaveSheet(
                 enabled = newName.isNotBlank(),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text("Create & save")
+                Text(stringResource(R.string.create_and_save))
             }
         }
     }
