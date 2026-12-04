@@ -36,6 +36,7 @@
     <string name="menu_settings">تنظیمات</string>
     <string name="menu_filter_sort">فیلتر و مرتب‌سازی</string>
     <string name="menu_browse_grid">مرور جدولی</string>
+    <string name="menu_info">اطلاعات</string>
     <string name="menu_delete_file">حذف این فایل</string>
     <string name="delete_file_title">حذف فایل؟</string>
     <string name="delete_file_body">«%1$s» برای همیشه از دستگاه شما حذف می‌شود. این کار قابل بازگشت نیست.</string>
@@ -110,6 +111,19 @@
     <string name="language_system">زبان سیستم</string>
     <string name="language_english">English</string>
     <string name="language_persian">فارسی</string>
+
+    <!-- Reel info -->
+    <string name="info_title">اطلاعات</string>
+    <string name="info_name">نام</string>
+    <string name="info_type">نوع</string>
+    <string name="info_folder">پوشه</string>
+    <string name="info_size">حجم</string>
+    <string name="info_duration">مدت</string>
+    <string name="info_resolution">وضوح</string>
+    <string name="info_modified">آخرین تغییر</string>
+    <string name="info_unknown">—</string>
+    <string name="type_video">ویدیو</string>
+    <string name="type_photo">عکس</string>
 
     <!-- Delete events -->
     <string name="file_deleted">فایل حذف شد</string>

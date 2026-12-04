@@ -26,6 +26,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -117,6 +118,7 @@ fun ReelFeed(
     muted: Boolean,
     isRefreshing: Boolean,
     refreshGeneration: Long = 0L,
+    reshuffleTick: Long = 0L,
     onRefresh: () -> Unit,
     onToggleMute: () -> Unit,
     save: SaveActions,
@@ -168,12 +170,11 @@ fun ReelFeed(
         onDispose { view.keepScreenOn = false }
     }
 
-    // A refresh reorders the whole list. Rebuilding the state guarantees the
-    // pager comes back at the top instead of holding an index that now points
-    // at a different reel (which let the user scroll "up" from the first one).
-    // Start on the remembered reel directly, so returning from Settings /
-    // Saved groups shows the same reel on the first frame instead of flashing
-    // the top of the list and then scrolling.
+    // Rebuild the state only when the feed must start over (the initial order
+    // landing, or a filter/sort change); a plain refresh reshuffles in place
+    // and keeps the current page. Start on the remembered reel directly, so
+    // returning from Settings / Saved groups shows the same reel on the first
+    // frame instead of flashing the top of the list and then scrolling.
     val pagerState = key(refreshGeneration) {
         // Resolve the remembered reel once per pager generation, not on every
         // scroll frame, so this stays cheap even with thousands of reels.
@@ -228,15 +229,37 @@ fun ReelFeed(
     val pinnedUri = remember { mutableStateOf<String?>(null) }
     LaunchedEffect(pagerState) {
         snapshotFlow { pagerState.settledPage }.collect { page ->
-            media.getOrNull(page)?.let { pinnedUri.value = it.uri }
+            // Read the latest list: this effect outlives many media updates, so
+            // capturing `media` here would pin a reel from a stale page.
+            latestMedia.getOrNull(page)?.let { pinnedUri.value = it.uri }
         }
+    }
+    // A refresh reshuffles the feed in place. Dropping the anchor makes the
+    // effect below adopt whatever now sits on the current page instead of
+    // chasing the old reel to its new index, so the viewport never moves.
+    LaunchedEffect(reshuffleTick) {
+        if (reshuffleTick > 0L) pinnedUri.value = null
     }
     LaunchedEffect(media) {
         if (pagerState.isScrollInProgress) return@LaunchedEffect
-        val uri = pinnedUri.value ?: return@LaunchedEffect
+        val uri = pinnedUri.value
+        if (uri == null) {
+            // Fresh pager, or a reshuffle that just settled: adopt whatever is
+            // on screen now that the list is current, and remember it.
+            media.getOrNull(pagerState.currentPage)?.let {
+                pinnedUri.value = it.uri
+                latestOnCurrent(it.uri)
+            }
+            return@LaunchedEffect
+        }
         val newIndex = media.indexOfFirst { it.uri == uri }
-        if (newIndex >= 0 && newIndex != pagerState.currentPage) {
-            pagerState.scrollToPage(newIndex)
+        if (newIndex >= 0) {
+            if (newIndex != pagerState.currentPage) pagerState.scrollToPage(newIndex)
+        } else {
+            // The pinned reel left the list (deleted, or filtered out). The
+            // pager keeps its index, which now shows the next reel; re-pin to
+            // that one so a later list change cannot yank the user elsewhere.
+            media.getOrNull(pagerState.currentPage)?.let { pinnedUri.value = it.uri }
         }
     }
 
@@ -268,6 +291,7 @@ fun ReelFeed(
     var menuOpen by remember { mutableStateOf(false) }
     var filterOpen by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<ReelMedia?>(null) }
+    var infoTarget by remember { mutableStateOf<ReelMedia?>(null) }
     val currentItem = media.getOrNull(currentPage)
     val currentSaved = currentItem != null && currentItem.uri in save.savedUris
     val currentLiked = currentItem != null && currentItem.uri in save.likedUris
@@ -464,6 +488,14 @@ fun ReelFeed(
             )
             if (currentItem != null) {
                 MenuRow(
+                    icon = Icons.Outlined.Info,
+                    label = stringResource(R.string.menu_info),
+                    onClick = {
+                        menuOpen = false
+                        infoTarget = currentItem
+                    },
+                )
+                MenuRow(
                     icon = Icons.Filled.Delete,
                     label = stringResource(R.string.menu_delete_file),
                     tint = Color(0xFFFF6B6B),
@@ -485,6 +517,13 @@ fun ReelFeed(
                 deleteTarget = null
                 onDelete(target)
             },
+        )
+    }
+
+    infoTarget?.let { target ->
+        ReelInfoDialog(
+            item = target,
+            onDismiss = { infoTarget = null },
         )
     }
 

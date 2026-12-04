@@ -57,6 +57,7 @@ fun HoriRoot(viewModel: ReelsViewModel = viewModel()) {
     val scanning by viewModel.scanning.collectAsStateWithLifecycle()
     val refreshing by viewModel.refreshing.collectAsStateWithLifecycle()
     val refreshGeneration by viewModel.refreshGeneration.collectAsStateWithLifecycle()
+    val reshuffleTick by viewModel.reshuffleTick.collectAsStateWithLifecycle()
     val groups by viewModel.groups.collectAsStateWithLifecycle()
     val savedUris by viewModel.savedUris.collectAsStateWithLifecycle()
     val likedUris by viewModel.liked.collectAsStateWithLifecycle()
@@ -195,6 +196,7 @@ fun HoriRoot(viewModel: ReelsViewModel = viewModel()) {
                     scanning = scanning,
                     refreshing = refreshing,
                     refreshGeneration = refreshGeneration,
+                    reshuffleTick = reshuffleTick,
                     hasSources = sources.isNotEmpty(),
                     save = saveActions,
                     onRefresh = viewModel::refresh,
