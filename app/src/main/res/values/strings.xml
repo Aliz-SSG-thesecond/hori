@@ -36,6 +36,7 @@
     <string name="menu_settings">Settings</string>
     <string name="menu_filter_sort">Filter &amp; sort</string>
     <string name="menu_browse_grid">Browse grid</string>
+    <string name="menu_info">Info</string>
     <string name="menu_delete_file">Delete this file</string>
     <string name="delete_file_title">Delete file?</string>
     <string name="delete_file_body">\"%1$s\" will be permanently deleted from your device. This cannot be undone.</string>
@@ -110,6 +111,19 @@
     <string name="language_system">System default</string>
     <string name="language_english">English</string>
     <string name="language_persian">فارسی</string>
+
+    <!-- Reel info -->
+    <string name="info_title">Info</string>
+    <string name="info_name">Name</string>
+    <string name="info_type">Type</string>
+    <string name="info_folder">Folder</string>
+    <string name="info_size">Size</string>
+    <string name="info_duration">Duration</string>
+    <string name="info_resolution">Resolution</string>
+    <string name="info_modified">Modified</string>
+    <string name="info_unknown">—</string>
+    <string name="type_video">Video</string>
+    <string name="type_photo">Photo</string>
 
     <!-- Delete events -->
     <string name="file_deleted">File deleted</string>

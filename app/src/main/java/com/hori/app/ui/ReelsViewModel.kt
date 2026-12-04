@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.last
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -184,10 +185,24 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
                 } else {
                     flow {
                         _scanning.value = true
+                        // The first pass has nothing on screen yet, so stream as
+                        // items are found. Every later scan runs alongside a
+                        // refresh, where the previous feed is already visible:
+                        // keep it up and swap once when the walk finishes.
+                        // Streaming the re-walk re-sorts the whole feed on each
+                        // 150 ms batch, which made the pager hop through a few
+                        // shuffled reels before it settled on one.
+                        val previous = carryOver
                         try {
-                            scanner.scan(folders, carryOver).collect { batch ->
-                                carryOver = batch
-                                emit(batch)
+                            if (previous.isEmpty()) {
+                                scanner.scan(folders, previous).collect { batch ->
+                                    carryOver = batch
+                                    emit(batch)
+                                }
+                            } else {
+                                val result = scanner.scan(folders, previous).last()
+                                carryOver = result
+                                emit(result)
                             }
                         } finally {
                             _scanning.value = false
@@ -252,8 +267,19 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
             .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
     private val _refreshGeneration = MutableStateFlow(0L)
-    /** Increments on every accepted refresh; the pager rebuilds its state on it. */
+    /**
+     * Increments when the feed must start over at the top: the initial order
+     * landing, or a filter/sort change. The pager keys its state on it.
+     */
     val refreshGeneration: StateFlow<Long> = _refreshGeneration
+
+    private val _reshuffleTick = MutableStateFlow(0L)
+    /**
+     * Increments on every accepted refresh. The feed keeps its page index and
+     * drops its scroll anchor, so the reel in front changes without any
+     * vertical movement.
+     */
+    val reshuffleTick: StateFlow<Long> = _reshuffleTick
 
     init {
         // Freeze what was already watched before the first pass, then rebuild
@@ -358,12 +384,9 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
         watchedOrder.value = watched.value
         seed.value = System.nanoTime()
         scanTrigger.value = System.nanoTime()
-        // New generation: the pager keys its state on this, so a reshuffle
-        // lands back at the first reel.
-        _refreshGeneration.value += 1
-        // A refresh starts the new order at the top; forget the remembered
-        // reel so the next feed composition cannot restore an old position.
-        setLastReelUri(null)
+        // Reshuffle in place: the pager keeps its index and drops the anchor
+        // that would otherwise chase the old reel to its new position.
+        _reshuffleTick.value += 1
 
         // Kept true for the whole cooldown, so the button shows its busy state
         // and stays disabled for exactly as long as taps are ignored.
@@ -386,15 +409,19 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val deleted = appContext.deleteReelDocument(item.uri.toUri())
             if (deleted) {
-                // Hide it now rather than waiting for the rescan to reach it,
-                // and drop every reference that still points at the file.
+                // Hide it now and drop every reference that still points at the
+                // file. Deliberately no rescan here: restarting the walk re-emits
+                // from its small first batch, which collapses `media` for a
+                // moment and clamps the pager back a few reels instead of
+                // landing on the next one. `_deletedUris` hides the item for the
+                // rest of the session, and the next real scan (refresh, restart)
+                // simply will not find the file.
                 _deletedUris.value = _deletedUris.value + item.uri
                 availabilityCache.remove(item.uri)
                 carryOver = carryOver.filterNot { it.uri == item.uri }
                 store.setLiked(item.uri, liked = false)
                 saved.deleteUri(item.uri)
                 markWatchedCleanup(item.uri)
-                scanTrigger.value = System.nanoTime()
             }
             _deleteEvents.tryEmit(deleted)
         }
