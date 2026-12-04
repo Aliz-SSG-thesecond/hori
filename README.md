@@ -48,10 +48,13 @@ APKs would be byte-for-byte identical. The release is a single universal APK.
 ## Features
 
 - **Your folders, your feed.** Pick folders with the Storage Access Framework;
-  Hori reads up to five levels deep. Add or remove folders any time in Settings.
+  Hori recurses through nested folders (up to 20 levels deep). Add or remove
+  folders any time in Settings.
 - **Videos and photos together.** Everything playable becomes a reel.
 - **Reel gestures.** Swipe up/down, tap to pause, long-press for 2×, drag the
   scrubber to seek, and pinch-to-zoom photos.
+- **Pull down to reshuffle.** Rescans your folders and reshuffles the feed in
+  place, so the view never jumps away from the reel you are on.
 - **Sticky, global mute.** Toggle once; it survives every swipe and restart.
 - **Saved groups and likes.** Bookmark any reel into a group, then browse them
   from the grid.
@@ -59,14 +62,16 @@ APKs would be byte-for-byte identical. The release is a single universal APK.
   by name.
 - **Stable shuffle.** A per-scan seed means the order never jumps under your
   thumb while you watch.
+- **Reel details.** Name, type, folder, size, duration, resolution, and
+  modified time, from the per-reel menu.
 - **Share a copy, or delete.** Both live in the per-reel menu.
 - **English and Persian**, with an in-app language picker independent of the
   system locale.
 
-## Screenshots
+<!-- Screenshots: drop phone images into docs/screenshots/ and publish a gallery
+     here, for example:
 
-<!-- Drop phone screenshots into docs/screenshots/ and swap this note for a
-     gallery, for example:
+     ## Screenshots
 
      <p align="center">
        <img src="docs/screenshots/01-feed.png" width="240" alt="Reel feed">
@@ -75,15 +80,15 @@ APKs would be byte-for-byte identical. The release is a single universal APK.
      </p>
 -->
 
-Screenshots are on the way. Add images to
-[`docs/screenshots/`](docs/screenshots/) and link them here.
-
 ## Privacy by design
 
 - The manifest declares **no `INTERNET` permission**, so nothing can be uploaded.
 - Folder access is granted per-tree through SAF and is revocable at any time.
 - No account, no analytics, no crash-reporting SDK.
 - Saved groups, likes, and watched state live only in a local Room database.
+
+See [`SECURITY.md`](SECURITY.md) for the full security policy and how to
+report a vulnerability.
 
 ## Build from source
 
@@ -109,8 +114,8 @@ Publishing is a two-step flow:
 2. Commit, then tag and push:
 
    ```bash
-   git tag -a v1.2 -m "Hori 1.2"
-   git push origin v1.2
+   git tag -a v1.3 -m "Hori 1.3"
+   git push origin v1.3
    ```
 
 The **Release** workflow (`.github/workflows/release.yml`) builds a minified,

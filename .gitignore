@@ -23,6 +23,10 @@ Thumbs.db
 *.jks
 *.keystore
 keystore.properties
+# Base64 copies of the keystore made for the CI secret
+*.b64
+hori-release.jks.b64
+keystore.b64
 
 # Build outputs
 *.apk
