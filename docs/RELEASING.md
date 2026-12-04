@@ -139,6 +139,21 @@ Do not commit `keystore.properties` or the `.jks`; both are gitignored.
 
 - **No release appears.** Check the **Actions** tab. The tag must match `v*` and
   the workflow file must be on the default branch (`master`).
+- **"Gradle wrapper JAR not found in the list of known checksums".** The
+  committed `gradle/wrapper/gradle-wrapper.jar` does not match the declared
+  Gradle version. An old wrapper can still download Gradle 8.9 locally, but
+  `gradle/actions/setup-gradle` validates the JAR against Gradle's allowlist and
+  rejects it. Regenerate the wrapper from the project root:
+
+  ```bash
+  ./gradlew wrapper --gradle-version 8.9 --distribution-type bin \
+    --gradle-distribution-sha256-sum d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab
+  git add gradle/wrapper/ && git commit -m "Regenerate Gradle 8.9 wrapper"
+  ```
+
+  After it runs, `sha256sum gradle/wrapper/gradle-wrapper.jar` should be
+  `498495120a03b9a6ab5d155f5de3c8f0d986a449153702fb80fc80e134484f17` (the
+  official 8.9 wrapper), and `./gradlew --version` should print `Gradle 8.9`.
 - **"RELEASE_KEYSTORE_BASE64 secret is not set."** The secret name is wrong or
   was added to the wrong repository.
 - **Signing fails / `storeFile` is null.** The base64 is malformed. Re-encode
@@ -148,6 +163,13 @@ Do not commit `keystore.properties` or the `.jks`; both are gitignored.
 - **Missing Android SDK 35.** GitHub's Ubuntu image normally ships it. If not,
   add a step using `android-actions/setup-android@v3` to install
   `platforms;android-35`.
+- **Re-running after a fix.** The release workflow only runs on a tag push. If
+  the tag already exists, move it to the new commit:
+
+  ```bash
+  git tag -fa v1.2 -m "Hori 1.2"
+  git push --force origin v1.2
+  ```
 
 ## Why one APK instead of per-architecture APKs?
 
