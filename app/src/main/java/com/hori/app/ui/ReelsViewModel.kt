@@ -167,11 +167,16 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
     /**
-     * Frozen copy of [watched] used to order the RANDOM feed. Updated only when
-     * the feed is (re)built, so marking a reel mid-watch never reshuffles the
-     * list under the user's thumb.
+     * Reels demoted below the unseen ones in the RANDOM feed. Holds only the
+     * run that just ended, and is swapped in when a refresh rebuilds the order,
+     * so marking a reel mid-watch never reshuffles the list under the user's
+     * thumb. It used to hold every reel ever watched, which meant a well-used
+     * library kept shuffling the same handful of never-opened reels.
      */
     private val watchedOrder = MutableStateFlow<Set<String>>(emptySet())
+
+    /** Reels watched since the last refresh: the run that just ended. */
+    private val watchedThisRound = MutableStateFlow<Set<String>>(emptySet())
 
     /** Guards against writing the same watched row repeatedly within a session. */
     private val markedThisSession = mutableSetOf<String>()
@@ -282,13 +287,11 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
     val reshuffleTick: StateFlow<Long> = _reshuffleTick
 
     init {
-        // Freeze what was already watched before the first pass, then rebuild
-        // the pager once so the very first order already honours it.
-        viewModelScope.launch {
-            val initial = runCatching { watchedRepo.watchedUris.first() }.getOrDefault(emptySet())
-            watchedOrder.value = initial
-            _refreshGeneration.value += 1
-        }
+        // Rebuild the pager once the first order has settled, so it starts on
+        // the remembered reel. Nothing is demoted on launch: a fresh shuffle of
+        // the whole library is the point, and lastReelUri already resumes the
+        // reel the user was last watching.
+        viewModelScope.launch { _refreshGeneration.value += 1 }
     }
 
     /**
@@ -359,6 +362,9 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
      * database is not rewritten on every dwell.
      */
     fun markWatched(item: ReelMedia) {
+        // Remember this run's reels even when the database already has them, so
+        // the refresh that ends this run can demote them.
+        watchedThisRound.value = watchedThisRound.value + item.uri
         if (!markedThisSession.add(item.uri)) return
         viewModelScope.launch { watchedRepo.mark(item.uri) }
     }
@@ -366,6 +372,7 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
     /** Drops the watched mark for a file that has been deleted. */
     private suspend fun markWatchedCleanup(uri: String) {
         markedThisSession.remove(uri)
+        watchedThisRound.value = watchedThisRound.value - uri
         watchedRepo.forget(uri)
     }
 
@@ -379,9 +386,12 @@ class ReelsViewModel(app: Application) : AndroidViewModel(app) {
         if (now - lastRefreshAt < REFRESH_COOLDOWN_MS) return
         lastRefreshAt = now
 
-        // Freeze the updated watched set for the next pass before reshuffling,
-        // so reels watched in the run that just ended drop to the bottom.
-        watchedOrder.value = watched.value
+        // Demote only the run that just ended, then start a fresh round. Using
+        // the whole watched history meant every reel ever seen sat below the
+        // unseen ones, so a library that had been watched through kept looping
+        // over the same few skipped reels.
+        watchedOrder.value = watchedThisRound.value
+        watchedThisRound.value = emptySet()
         seed.value = System.nanoTime()
         scanTrigger.value = System.nanoTime()
         // Reshuffle in place: the pager keeps its index and drops the anchor
