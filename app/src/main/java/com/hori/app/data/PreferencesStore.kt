@@ -30,6 +30,9 @@ class PreferencesStore(context: Context) {
     private val mutedKey = booleanPreferencesKey("muted")
     private val onboardedKey = booleanPreferencesKey("onboarded")
     private val likedKey = stringSetPreferencesKey("liked")
+    private val lastReelKey = stringPreferencesKey("last_reel")
+    private val filterKey = stringPreferencesKey("filter_kind")
+    private val sortKey = stringPreferencesKey("sort_mode")
 
     private val data: Flow<Preferences> =
         appContext.horiDataStore.data.catch { error ->
@@ -46,6 +49,15 @@ class PreferencesStore(context: Context) {
 
     /** Reels the user double-tapped. */
     val liked: Flow<Set<String>> = data.map { it[likedKey] ?: emptySet() }
+
+    /** Uri of the reel that was on screen when the app last closed. */
+    val lastReel: Flow<String?> = data.map { it[lastReelKey] }
+
+    /** Which media kinds the feed shows. */
+    val filterKind: Flow<MediaFilter> = data.map { MediaFilter.fromStorage(it[filterKey]) }
+
+    /** Playback order for the feed. */
+    val sortMode: Flow<MediaSort> = data.map { MediaSort.fromStorage(it[sortKey]) }
 
     suspend fun addSource(folder: SourceFolder) {
         appContext.horiDataStore.edit { prefs ->
@@ -80,6 +92,20 @@ class PreferencesStore(context: Context) {
             prefs[likedKey] = if (uri in current) current - uri else current + uri
         }
     }
+    suspend fun setLastReel(uri: String?) {
+        appContext.horiDataStore.edit { prefs ->
+            if (uri == null) prefs.remove(lastReelKey) else prefs[lastReelKey] = uri
+        }
+    }
+
+    suspend fun setFilterKind(filter: MediaFilter) {
+        appContext.horiDataStore.edit { it[filterKey] = filter.storageValue }
+    }
+
+    suspend fun setSortMode(sort: MediaSort) {
+        appContext.horiDataStore.edit { it[sortKey] = sort.storageValue }
+    }
+
     /** Clears the like flag for a file that has been deleted. */
     suspend fun setLiked(uri: String, liked: Boolean) {
         appContext.horiDataStore.edit { prefs ->

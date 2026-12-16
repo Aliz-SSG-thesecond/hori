@@ -180,8 +180,12 @@ class MediaScanner(private val context: Context) {
     }
 
     private companion object {
-        /** Root is depth 0, so this allows five nested folder levels. */
-        const val MAX_DEPTH = 5
+        /**
+         * Root is depth 0, so this allows 20 nested folder levels. Deep libraries
+         * are common (Downloads/App/Project/Year/Month), and the soft time budget
+         * below stops a pathological tree long before depth becomes a problem.
+         */
+        const val MAX_DEPTH = 20
 
         /** Small enough to show a reel fast, large enough not to flash the feed. */
         const val FIRST_BATCH_SIZE = 8

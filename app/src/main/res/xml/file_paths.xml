@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Exposes only the cache/outgoing directory used by the "share a copy" fallback.
+  Nothing else in the app's private storage is reachable through the provider.
+-->
+<paths>
+    <cache-path name="outgoing" path="outgoing/" />
+</paths>

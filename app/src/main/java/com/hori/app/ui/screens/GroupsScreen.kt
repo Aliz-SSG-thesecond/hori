@@ -41,9 +41,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.hori.app.R
 import com.hori.app.data.SavedGroup
 import com.hori.app.ui.icons.HoriIcons
 
@@ -77,12 +79,12 @@ fun GroupsScreen(
             IconButton(onClick = onBack) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
-                    contentDescription = "Back",
+                    contentDescription = stringResource(R.string.action_back),
                     tint = MaterialTheme.colorScheme.onBackground,
                 )
             }
             Text(
-                text = "Saved",
+                text = stringResource(R.string.groups_title),
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onBackground,
             )
@@ -99,7 +101,7 @@ fun GroupsScreen(
         } else if (loaded.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    text = "No groups yet. Tap the bookmark on a reel to start saving.",
+                    text = stringResource(R.string.groups_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(32.dp),
@@ -127,7 +129,7 @@ fun GroupsScreen(
         var draft by remember(group.id) { mutableStateOf(group.name) }
         AlertDialog(
             onDismissRequest = { renameTarget = null },
-            title = { Text("Rename group") },
+            title = { Text(stringResource(R.string.rename_group)) },
             text = {
                 OutlinedTextField(
                     value = draft,
@@ -142,10 +144,12 @@ fun GroupsScreen(
                         if (name.isNotEmpty()) onRename(group.id, name)
                         renameTarget = null
                     },
-                ) { Text("Save") }
+                ) { Text(stringResource(R.string.action_save)) }
             },
             dismissButton = {
-                TextButton(onClick = { renameTarget = null }) { Text("Cancel") }
+                TextButton(onClick = { renameTarget = null }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
             },
         )
     }
@@ -153,13 +157,14 @@ fun GroupsScreen(
     deleteTarget?.let { group ->
         AlertDialog(
             onDismissRequest = { deleteTarget = null },
-            title = { Text("Delete \"${group.name}\"?") },
+            title = { Text(stringResource(R.string.delete_group_title, group.name)) },
             text = {
-                Text(
-                    text = "The group and its " +
-                        (if (group.count == 1) "1 saved reel" else "${group.count} saved reels") +
-                        " are removed from Hori. The original files stay on your device.",
-                )
+                val reels = if (group.count == 1) {
+                    stringResource(R.string.saved_reels_one)
+                } else {
+                    stringResource(R.string.saved_reels_many, group.count)
+                }
+                Text(stringResource(R.string.delete_group_body, reels))
             },
             confirmButton = {
                 TextButton(
@@ -167,10 +172,12 @@ fun GroupsScreen(
                         onDelete(group.id)
                         deleteTarget = null
                     },
-                ) { Text("Delete") }
+                ) { Text(stringResource(R.string.action_delete)) }
             },
             dismissButton = {
-                TextButton(onClick = { deleteTarget = null }) { Text("Cancel") }
+                TextButton(onClick = { deleteTarget = null }) {
+                    Text(stringResource(R.string.action_cancel))
+                }
             },
         )
     }
@@ -227,7 +234,11 @@ private fun GroupCard(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = if (group.count == 1) "1 item" else "${group.count} items",
+                text = if (group.count == 1) {
+                    stringResource(R.string.group_items_one)
+                } else {
+                    stringResource(R.string.group_items_many, group.count)
+                },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -237,21 +248,21 @@ private fun GroupCard(
             IconButton(onClick = { menuOpen = true }) {
                 Icon(
                     imageVector = Icons.Outlined.MoreVert,
-                    contentDescription = "More",
+                    contentDescription = stringResource(R.string.action_more),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
                 if (!group.isDefault) {
                     DropdownMenuItem(
-                        text = { Text("Rename") },
+                        text = { Text(stringResource(R.string.action_rename)) },
                         onClick = {
                             menuOpen = false
                             onRename()
                         },
                     )
                     DropdownMenuItem(
-                        text = { Text("Delete") },
+                        text = { Text(stringResource(R.string.action_delete)) },
                         onClick = {
                             menuOpen = false
                             onDelete()

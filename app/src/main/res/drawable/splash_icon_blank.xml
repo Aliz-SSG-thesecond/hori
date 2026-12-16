@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A fully transparent 1dp drawable used as the API 31+ system splash icon so
+     the system draws no logo of its own. The branded, rounded mark is rendered
+     by Compose right afterwards (see HoriRoot). Without this, the system renders
+     the adaptive launcher icon - a big, sharp-cornered square. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="1dp"
+    android:height="1dp"
+    android:viewportWidth="1"
+    android:viewportHeight="1">
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M0,0h1v1h-1z" />
+</vector>

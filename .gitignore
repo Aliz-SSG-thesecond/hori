@@ -1,25 +1,35 @@
-*.iml
-.gradle
-.kotlin
-/local.properties
-/.idea
-.DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
+# Gradle
+.gradle/
+build/
+app/build/
+.kotlin/
+kotlin-js-store/
+
+# Local machine configuration (absolute SDK path, etc.)
 local.properties
 
-# Signing material - never commit these
+# IDE
+.idea/
+*.iml
+.cxx/
+.externalNativeBuild/
+captures/
+
+# OS noise
+.DS_Store
+Thumbs.db
+
+# Signing material — never commit
 *.jks
 *.keystore
 keystore.properties
-local.properties        # absolute SDK path, machine-specific
-keystore.properties     # your signing passwords
-*.jks
-.gradle/
-.kotlin/
-build/
-app/build/
-.idea/
+# Base64 copies of the keystore made for the CI secret
+*.b64
+hori-release.jks.b64
+keystore.b64
+
+# Build outputs
 *.apk
+*.aab
+*.ap_
+*.dex

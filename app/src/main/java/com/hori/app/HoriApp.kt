@@ -11,6 +11,7 @@ import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.hori.app.data.HoriDatabase
 import com.hori.app.data.SavedRepository
+import com.hori.app.data.WatchedRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -30,11 +31,17 @@ class HoriApp : Application(), ImageLoaderFactory {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val database: HoriDatabase by lazy {
-        Room.databaseBuilder(this, HoriDatabase::class.java, "hori.db").build()
+        Room.databaseBuilder(this, HoriDatabase::class.java, "hori.db")
+            .addMigrations(HoriDatabase.MIGRATION_1_2)
+            .build()
     }
 
     val savedRepository: SavedRepository by lazy {
         SavedRepository(database, database.savedDao())
+    }
+
+    val watchedRepository: WatchedRepository by lazy {
+        WatchedRepository(database.watchedDao())
     }
 
     override fun onCreate() {
@@ -61,7 +68,7 @@ class HoriApp : Application(), ImageLoaderFactory {
             .diskCache(
                 DiskCache.Builder()
                     .directory(cacheDir.resolve("hori_image_cache"))
-                    .maxSizeBytes(64L * 1024 * 1024)
+                    .maxSizeBytes(192L * 1024 * 1024)
                     .build(),
             )
             .build()

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- API 31+ renders a system splash before the activity window exists.
+         The animated icon is intentionally transparent so the system splash is
+         a plain black screen; the branded, rounded mark is drawn by Compose
+         afterwards. This is what removes the big, sharp-cornered square that
+         the system otherwise renders from the adaptive icon. -->
+    <style name="Theme.Hori" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowSplashScreenBackground">@android:color/black</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_icon_blank</item>
+    </style>
+</resources>
