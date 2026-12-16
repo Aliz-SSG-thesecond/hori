@@ -53,6 +53,7 @@ jobs:
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
+          prerelease: ${{ contains(github.ref_name, '-') }}
           files: |
             dist/Hori.apk
             dist/Hori-${{ github.ref_name }}.apk
